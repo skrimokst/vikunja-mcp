@@ -51,10 +51,12 @@ If the user doesn't use Vikunja in this repo, stop and don't raise it again.
 Call `check_connection`, with the `project_id` if you have one.
 
 - **`ready: true`**: continue. This proves reading only; writing is first tested by a real write.
-- **Token missing**: you can't fix this. Give the user the setup command from the error exactly as
-  written, unless their own instructions name another way to load secrets. The token has to be loaded
-  in the shell that launches Claude, followed by a relaunch. Never ask them to paste it into the chat
-  or type it on a command line. Then stop and wait.
+- **Token missing**: you can't fix this. The server reads the token from the `VIKUNJA_API_TOKEN`
+  environment variable when it starts. Give the user the setup command from the error exactly as
+  written. If they keep the token in a secret store, such as Windows Credential Manager, macOS
+  Keychain or a password manager, they can set the variable from there instead. Either way it has to
+  be set in the shell that launches Claude, followed by a relaunch. Never ask them to paste the token
+  into the chat or type it on a command line. Then stop and wait.
 - **Anything else**: relay the message (URL, expired token, missing scope, or a project not shared
   with the service account) and stop.
 
