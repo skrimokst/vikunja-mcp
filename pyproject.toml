@@ -1,11 +1,13 @@
 [project]
 name = "vikunja-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP server for managing tasks in a Vikunja instance over its REST API (stdio; write-only, no delete)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "mcp>=1.9,<2",
+    # Capped at the minor: the SDK's skills API is provisional and may change in any 2.x minor, and
+    # `uv tool install` ignores uv.lock. Raise the cap once the tests pass on the next minor.
+    "mcp[skills]>=2.4,<2.5",
     "httpx>=0.27",
     "truststore>=0.9",
     "markdown>=3.5",

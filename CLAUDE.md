@@ -4,8 +4,9 @@ Guidance for Claude Code working in this repo.
 
 ## What this is
 
-`vikunja-mcp` — a local **stdio MCP server** (Python + FastMCP) that exposes Vikunja task
-operations as typed tools: list / get / add / update / complete / reopen, plus `check_connection`.
+`vikunja-mcp` — a local **stdio MCP server** (Python, `mcp` 2.x `MCPServer`) that exposes Vikunja
+task operations as typed tools: list / get / add / update / complete / reopen, plus
+`check_connection`. It also serves skills.
 **Write-only — there is no delete tool, by design.** This server is the only supported way to reach
 Vikunja from Claude.
 
@@ -15,7 +16,10 @@ Vikunja from Claude.
 - `vikunja_mcp/client.py` — `VikunjaClient`: the REST logic (view-based paginated fetch, label
   create-then-attach, read-modify-write updates, date coercion, and description conversion —
   `to_vk_html` markdown→HTML on the way in, `from_vk_html` HTML→markdown on the way out).
-- `vikunja_mcp/server.py` — FastMCP instance, the `@mcp.tool` definitions, `main()`.
+- `vikunja_mcp/server.py` — `MCPServer` instance, the `@mcp.tool` definitions, `main()`.
+- `vikunja_mcp/skills/<name>/SKILL.md` — skills served over MCP (SEP-2640) by the SDK's `Skills`
+  extension. `name` in the frontmatter must match the folder; an invalid skill stops the server from
+  starting. Rules that must always apply belong in `INSTRUCTIONS`, since a skill loads on demand.
 - `tests/` — no live server needed. `test_client.py` (pure functions + `httpx.MockTransport`),
   `test_config.py` (env parsing), `test_server.py` (tool layer + `_fmt_task` shaping).
 - `packaging/mcpb/` — the Claude Desktop / cowork **MCP bundle** manifest (`.mcpb`). Build it with
@@ -66,6 +70,11 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   read-modify-write on the **raw stored HTML** (it concatenates/replaces HTML directly and never
   re-reads through `from_vk_html`), so appends stay exact regardless of read-side conversion.
 - **Write-only**: never add a delete tool.
+- **Errors meant for Claude must be `ToolError`s** (`VikunjaError` is one). `mcp` 2.x hides the text of
+  any other exception, so "ask the user which project" would never arrive. Direct function calls
+  don't show this; test it through `Client`.
+- **`mcp` is capped at the minor version** because its skills API is provisional and `uv tool install`
+  ignores `uv.lock`. Raise the cap deliberately, after running the tests.
 - **Python stays LF** (pinned in `.gitattributes`). Commit `uv.lock` for reproducible installs.
 
 ## Git

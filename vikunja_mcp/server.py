@@ -1,4 +1,4 @@
-"""FastMCP stdio server exposing Vikunja task tools. Write-only — no delete tool by design.
+"""MCPServer stdio server exposing Vikunja task tools and skills. Write-only — no delete tool by design.
 
 Config comes from the environment (see ``config.py``); the API token is read from the process
 env only. TLS verification uses the machine's OS trust store (``truststore``), so an internal CA
@@ -8,9 +8,12 @@ that is already installed on the machine just works — the server manages no ce
 from __future__ import annotations
 
 import sys
+from importlib.metadata import version
+from pathlib import Path
 
 import truststore
-from mcp.server.fastmcp import FastMCP
+from mcp.extensions.skills.server import Skills
+from mcp.server.mcpserver import MCPServer
 
 from .client import VikunjaClient, VikunjaError, from_vk_html
 from .config import TOKEN_SETUP_HELP, Config, config_issues, load_config
@@ -42,7 +45,13 @@ markdown. Passing a description straight back from get_task into update_task is 
 back is a rendering convenience, so exotic editor markup (a table, a checkbox) may come out as
 slightly rough markdown — describe what it says, do not treat rough markdown as an error."""
 
-mcp = FastMCP("vikunja", instructions=INSTRUCTIONS)
+mcp = MCPServer(
+    "vikunja",
+    instructions=INSTRUCTIONS,
+    version=version("vikunja-mcp"),
+    # Every skills/<name>/SKILL.md is served; clients without skills support just ignore them.
+    extensions=[Skills(Path(__file__).parent / "skills")],
+)
 
 
 def _client(cfg: Config) -> VikunjaClient:

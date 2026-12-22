@@ -14,7 +14,7 @@ Installation is a couple of `uv` commands — no OS installer, no background ser
 launches the server on demand). You need three things:
 
 1. **[uv](https://docs.astral.sh/uv/)** — the only hard dependency. It provisions a matching Python
-   (`requires-python >=3.11`) and installs the deps (`mcp`, `httpx`, `truststore`, `markdown`)
+   (`requires-python >=3.11`) and installs the deps (`mcp` 2.x, `httpx`, `truststore`, `markdown`)
    itself, so a system Python/pip is optional. Install it once:
    ```powershell
    winget install astral-sh.uv          # Windows  (or:  irm https://astral.sh/uv/install.ps1 | iex)
@@ -248,6 +248,22 @@ concatenated onto the stored HTML (which is never re-converted). Each call costs
 so a description can grow far past what one call could carry. **Split on block boundaries** — each
 chunk is converted as standalone markdown, so a chunk cut mid-block (half a code fence, a split
 table) converts wrongly and the next chunk cannot repair it.
+
+## Skills
+
+The server also ships skills: workflow instructions that a client loads only when they are needed.
+
+| Skill | Does |
+| --- | --- |
+| `capture-tasks` | turns a conversation, notes or a document into tasks: drafts them, checks for duplicates, confirms the list with you, then creates them |
+
+In Claude Code (2.1.331 or later) it appears as `vikunja:capture-tasks`; you can also just ask, e.g.
+"capture the follow-ups from this in Vikunja". Claude Code reportedly loads skills only from servers
+registered at **user or local scope**, not from a project `.mcp.json`. Clients without skills support
+ignore them, and the tools work as before.
+
+To add one, create `vikunja_mcp/skills/<name>/SKILL.md` with `name` (matching the folder) and
+`description` in its frontmatter.
 
 ---
 

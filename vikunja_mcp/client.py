@@ -14,13 +14,17 @@ from typing import Any
 import httpx
 import markdown as _markdown
 from markdownify import markdownify as _to_markdown
+from mcp.server.mcpserver.exceptions import ToolError
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _UNSET: Any = object()  # sentinel: "argument not provided" vs. an explicit "" (which clears)
 
 
-class VikunjaError(RuntimeError):
-    """A Vikunja API/transport failure. ``status`` is the HTTP code when there was a response."""
+class VikunjaError(ToolError):
+    """A Vikunja API/transport failure. ``status`` is the HTTP code when there was a response.
+
+    It must stay a ``ToolError``: mcp 2.x sends the caller the text of those only, and reduces any
+    other exception to "Error executing tool X". Our messages tell Claude what to do next."""
 
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)

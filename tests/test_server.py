@@ -7,7 +7,12 @@ The env is patched per test; no live server is needed.
 
 from __future__ import annotations
 
+import asyncio
+import re
+
 import pytest
+from mcp import Client
+from mcp.extensions.skills.client import SkillsClientExtension
 
 from vikunja_mcp import server
 from vikunja_mcp.config import TOKEN_SETUP_HELP
@@ -266,3 +271,48 @@ def test_fmt_task_tolerates_nulls_everywhere():
     assert out["assignees"] == []
     assert out["reminders"] == []
     assert out["related_tasks"] == {}
+
+
+# --- over the protocol ------------------------------------------------------
+# Calling the functions directly skips the SDK, which decides what the client really receives.
+
+
+def _over_mcp(use, **client_kwargs):
+    async def run():
+        async with Client(server.mcp, **client_kwargs) as client:
+            return await use(client)
+
+    return asyncio.run(run())
+
+
+def test_error_text_reaches_the_client(env):
+    """mcp 2.x hides the text of any exception but ToolError; ours tells Claude what to do next."""
+    result = _over_mcp(lambda c: c.call_tool("list_tasks", {}))
+
+    assert result.is_error
+    assert "Ask the user which project to use" in result.content[0].text
+
+
+def test_missing_token_help_reaches_the_client(env):
+    env.delenv("VIKUNJA_API_TOKEN")
+
+    result = _over_mcp(lambda c: c.call_tool("get_task", {"task_id": 1}))
+
+    assert result.is_error
+    assert TOKEN_SETUP_HELP in result.content[0].text
+
+
+def test_skills_are_served_and_name_only_real_tools():
+    async def use(client):
+        skills = client.extension(SkillsClientExtension)
+        listed = (await skills.list_skills()).skills
+        files = [await skills.read_file(skill) for skill in listed]  # also verifies the digest
+        return listed, files, (await client.list_tools()).tools
+
+    listed, files, tools = _over_mcp(use, extensions=[SkillsClientExtension()])
+
+    assert "capture-tasks" in [s.frontmatter["name"] for s in listed]
+    tool_names = {t.name for t in tools}
+    for file in files:
+        mentioned = set(re.findall(r"`([a-z]+_(?:tasks?|connection))\b", file.content.decode()))
+        assert mentioned and mentioned <= tool_names

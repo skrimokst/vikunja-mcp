@@ -1,2 +1,4 @@
 # Python stays LF (cross-platform; core.autocrlf would otherwise give CRLF).
 *.py text eol=lf
+# Skills too: clients approve a skill by its content digest, so it must not vary by checkout.
+vikunja_mcp/skills/** text eol=lf
