@@ -38,6 +38,8 @@ Drag the resulting `.mcpb` onto **Claude Desktop → Settings → Extensions** (
 from file*; unsigned personal bundles are allowed). Enter the URL and token when prompted, then
 enable it. **cowork** picks it up in **local** mode, since it shares Desktop's config.
 
+The server also ships a skill; see [Skills](../../README.md#skills) for getting it into Desktop.
+
 Project selection is per call, as everywhere else in this server: name the project in the request
 ("add this to Vikunja project 11"). No default is baked into the bundle, on purpose — one machine
 spans several projects, and a bundle-level default would be a single global one.

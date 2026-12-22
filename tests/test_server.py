@@ -316,3 +316,13 @@ def test_skills_are_served_and_name_only_real_tools():
     for file in files:
         mentioned = set(re.findall(r"`([a-z]+_(?:tasks?|connection))\b", file.content.decode()))
         assert mentioned and mentioned <= tool_names
+
+
+def test_token_help_covers_desktop_and_code(env):
+    """Desktop keeps the token in the extension's settings; shell commands alone would mislead."""
+    env.delenv("VIKUNJA_API_TOKEN")
+
+    text = _over_mcp(lambda c: c.call_tool("get_task", {"task_id": 1})).content[0].text
+
+    assert "Claude Desktop: enter the token in this extension's settings" in text
+    assert "Claude Code: set it in the shell" in text

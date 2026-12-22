@@ -47,7 +47,10 @@ def load_config() -> Config:
 # command text — `config_issues` embeds it, and `vikunja-mcp --token-help` reprints it verbatim.
 # Prompt for the token rather than typing it inline, so it stays out of shell history.
 TOKEN_SETUP_HELP = (
-    "VIKUNJA_API_TOKEN is not set in this environment — set it in the shell you launch "
+    "VIKUNJA_API_TOKEN is not set in this environment.\n"
+    "Claude Desktop: enter the token in this extension's settings (Settings > Extensions), then "
+    "restart Desktop; the commands below do not apply there.\n"
+    "Claude Code: set it in the shell you launch "
     "Claude from, then relaunch. It is never stored in config. Prompt for it rather than "
     "typing it inline, so it stays out of shell history — give the operator the command "
     "for their shell, verbatim:\n"
@@ -65,7 +68,7 @@ TOKEN_SETUP_HELP = (
 # the start of each session — recorded in the CONSUMING project's CLAUDE.md, which the MCP cannot
 # write itself but can instruct the agent to write.
 SESSION_SELF_DOC_HINT = (
-    "To stop a future session from rediscovering this by debugging the MCP: add a short note to "
+    "Claude Code only: to stop a future session from rediscovering this by debugging the MCP: add a short note to "
     "THIS project's CLAUDE.md (create it if absent) — that the project's tasks live in Vikunja via "
     "the `vikunja` MCP, and that at the start of each session you must verify VIKUNJA_API_TOKEN is "
     "set (check presence WITHOUT printing the value — PowerShell: `Test-Path env:VIKUNJA_API_TOKEN`; "

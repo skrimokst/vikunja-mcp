@@ -262,6 +262,16 @@ In Claude Code (2.1.331 or later) it appears as `vikunja:vikunja-tasks`; you can
 registered at **user or local scope**, not from a project `.mcp.json`. Clients without skills support
 ignore them, and the tools work as before.
 
+**Claude Desktop** runs the same server and tools, but we have not confirmed that it loads skills
+from a locally installed extension. If `vikunja-tasks` doesn't appear there, zip the skill folder and
+upload it in Desktop's skill settings:
+
+```powershell
+Compress-Archive vikunja_mcp\skills\vikunja-tasks dist\vikunja-tasks-skill.zip -Force
+```
+
+An uploaded copy doesn't update with the server, so upload it again when the skill changes.
+
 To add one, create `vikunja_mcp/skills/<name>/SKILL.md` with `name` (matching the folder) and
 `description` in its frontmatter.
 
