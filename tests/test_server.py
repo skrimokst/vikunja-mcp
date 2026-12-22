@@ -311,7 +311,7 @@ def test_skills_are_served_and_name_only_real_tools():
 
     listed, files, tools = _over_mcp(use, extensions=[SkillsClientExtension()])
 
-    assert "capture-tasks" in [s.frontmatter["name"] for s in listed]
+    assert "vikunja-tasks" in [s.frontmatter["name"] for s in listed]
     tool_names = {t.name for t in tools}
     for file in files:
         mentioned = set(re.findall(r"`([a-z]+_(?:tasks?|connection))\b", file.content.decode()))

@@ -255,10 +255,10 @@ The server also ships skills: workflow instructions that a client loads only whe
 
 | Skill | Does |
 | --- | --- |
-| `capture-tasks` | turns a conversation, notes or a document into tasks: drafts them, checks for duplicates, confirms the list with you, then creates them |
+| `vikunja-tasks` | the day-to-day workflow: picks (and offers to save) the repo's project, checks the connection, lists the backlog, and applies the conventions for finding, adding and updating tasks |
 
-In Claude Code (2.1.331 or later) it appears as `vikunja:capture-tasks`; you can also just ask, e.g.
-"capture the follow-ups from this in Vikunja". Claude Code reportedly loads skills only from servers
+In Claude Code (2.1.331 or later) it appears as `vikunja:vikunja-tasks`; you can also just ask, e.g.
+"what's on my backlog?". It is the MCP version of the script-based `vikunja-tasks` skill. Claude Code reportedly loads skills only from servers
 registered at **user or local scope**, not from a project `.mcp.json`. Clients without skills support
 ignore them, and the tools work as before.
 
