@@ -24,7 +24,7 @@ launches the server on demand). You need three things:
    ```
 2. **An MCP client** to register the server with — Claude Code or Claude Desktop.
 3. **A Vikunja `service`-account API token** (scoped minimally: task read/create/update,
-   task read-all for listing, label read/create) plus your instance URL. With a **project ID**
+   task read-all for listing, label read/create, and for comments read-all/create/update) plus your instance URL. With a **project ID**
    the token needs no 'read all projects' scope. Share the target project with that account.
 
 The first install (`uv tool install` or `uv sync`) needs network access — `uv` fetches a matching
@@ -106,7 +106,7 @@ uv run pytest      # optional: run the client tests
   you work across **several projects** on this machine — then `check_connection`, `list_tasks` and
   `add_task` take the project per call, and **ask you which project to use** (prefer the numeric id)
   when you haven't said. Set a default only if one project dominates, to skip that prompt.
-  `get_task`, `update_task`, `complete_task` and `reopen_task` need no project at all: a task id is
+  The tools that take a `task_id` need no project at all: a task id is
   global and identifies the task on its own.
 
 ## Register with an MCP client
@@ -191,6 +191,9 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | `add_task(title, project_id?, description?, priority?, due?, labels?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing) |
 | `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?)` | change only the passed fields; `due=""`/`description=""` clear; `description_append` grows the description (see below) |
 | `complete_task(task_id)` / `reopen_task(task_id)` | mark done / not done |
+| `list_comments(task_id)` | a task's comments, oldest first (markdown) |
+| `add_comment(task_id, comment)` | add one (markdown), posted as the token's account |
+| `edit_comment(task_id, comment_id, comment)` | replace the text of a comment the token's account wrote |
 
 Tasks come back as structured JSON. Priority is `0..5`: `0`=Unset `1`=Low `2`=Medium `3`=High
 `4`=Urgent `5`=DO NOW.

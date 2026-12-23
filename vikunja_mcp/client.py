@@ -46,6 +46,12 @@ def check_priority(priority: int | None) -> None:
         )
 
 
+def _comment_html(text: str) -> str:
+    if not text.strip():
+        raise VikunjaError("a comment needs some text; comments cannot be deleted here, so blanking one is refused too.")
+    return to_vk_html(text)
+
+
 class VikunjaClient:
     """Minimal REST wrapper. Construct with a base URL + token; inject a transport in tests."""
 
@@ -88,6 +94,9 @@ class VikunjaClient:
                 detail = str(r.json().get("message", "")).strip()
             except Exception:
                 detail = r.text[:200].strip()
+            if r.status_code == 401:
+                # Vikunja blames the token itself, even when it only lacks this one permission.
+                detail += " (a valid token that lacks the permission for this call gets the same answer)"
             raise VikunjaError(f"{method} {path} -> HTTP {r.status_code} {detail}".rstrip(), status=r.status_code)
         return r
 
@@ -266,6 +275,22 @@ class VikunjaClient:
         task = self.get_task(task_id)
         task["done"] = done
         return self._request("POST", f"/tasks/{task_id}", json=task)
+
+    # --- comments ------------------------------------------------------------
+    def list_comments(self, task_id: int) -> list[dict]:
+        """Every comment on a task, oldest first."""
+        return sorted(self._get_all(f"/tasks/{task_id}/comments"), key=lambda x: x["id"])
+
+    def add_comment(self, task_id: int, text: str) -> dict:
+        return self._request("PUT", f"/tasks/{task_id}/comments", json={"comment": _comment_html(text)})
+
+    def edit_comment(self, task_id: int, comment_id: int, text: str) -> dict:
+        """Replace a comment. Vikunja allows this only for the token's own account."""
+        path = f"/tasks/{task_id}/comments"
+        self._request("POST", f"{path}/{comment_id}", json={"comment": _comment_html(text)})
+        # The answer has no author or creation date. Re-read through the list, which needs no
+        # permission beyond the one list_comments uses.
+        return next(x for x in self._get_all(path) if x["id"] == comment_id)
 
     # --- readiness probe -----------------------------------------------------
     def probe(self, project: int | str | None) -> dict:

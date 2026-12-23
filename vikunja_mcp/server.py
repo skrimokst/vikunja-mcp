@@ -20,7 +20,7 @@ from .client import VikunjaClient, VikunjaError
 from .config import TOKEN_SETUP_HELP, Config, config_issues, load_config
 from .markup import from_vk_html
 
-INSTRUCTIONS = """Manage tasks in a Vikunja instance: list, get, add, update, complete, reopen.
+INSTRUCTIONS = """Manage tasks in a Vikunja instance: list, get, add, update, complete, reopen, comment.
 Write-only — there is NO delete tool, by design. Configuration comes from the environment
 (VIKUNJA_URL, VIKUNJA_API_TOKEN, and OPTIONALLY a default project via VIKUNJA_PROJECT_ID or
 VIKUNJA_PROJECT). If a tool reports the token is missing, the operator must supply it, then relaunch.
@@ -34,16 +34,16 @@ project, ASK the user which Vikunja project to use (prefer the numeric project i
 project_id — do not guess, and do not carry a project id over from an earlier, unrelated request.
 check_connection takes an OPTIONAL project_id: call it with no project to list the projects the token
 can see (a good way to discover which id to pass), or with one to verify a task read against it.
-get_task, update_task, complete_task and reopen_task take no project: a task id is global, and
-identifies the task on its own.
+Every other tool takes a task_id and no project: a task id is global, and identifies the task on
+its own.
 
 When you MENTION a task to the user, name it by its `identifier` (the per-project ref the Vikunja UI
 shows, e.g. "HL-12") — that is the only number they can see. The global `id` is a tool handle: pass
 it as task_id, but keep it out of your prose. Fall back to the id only if identifier is empty.
 
-Descriptions are markdown in BOTH directions. You write markdown (add_task/update_task convert it to
+Descriptions and comments are markdown in BOTH directions. You write markdown (add_task/update_task convert it to
 the HTML Vikunja stores) and you read markdown (get_task converts the stored HTML back). So do NOT
-hand-write HTML tags into a description. Checklists are "- [ ] open" and "- [x] done" both ways. A
+hand-write HTML tags into them. Checklists are "- [ ] open" and "- [x] done" both ways. A
 few things markdown cannot express (a user mention, underline, a resized image) read as HTML tags:
 keep those exactly as they are when you rewrite a description, or they are lost. Tables with merged
 cells or lists inside a cell do not survive a rewrite, so use description_append on those."""
@@ -364,6 +364,55 @@ def reopen_task(task_id: int) -> dict:
     _require_ready(cfg)
     with _client(cfg) as c:
         return _fmt_task(c.set_done(task_id, False))
+
+
+def _fmt_comment(x: dict) -> dict:
+    author = x.get("author") or {}
+    return {
+        "id": x.get("id"),
+        "author": author.get("username") or author.get("name") or "",
+        "comment": from_vk_html(x.get("comment")),
+        "created": _fmt_date(x.get("created")),
+        "updated": _fmt_date(x.get("updated")),
+    }
+
+
+@mcp.tool(annotations=READ)
+def list_comments(task_id: int) -> list[dict]:
+    """List a task's comments, oldest first, as {id, author, comment, created, updated}.
+
+    get_task does not include comments, so read them here when you need a task's history.
+    `comment` is **markdown**. `author` is the username that wrote it."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        return [_fmt_comment(x) for x in c.list_comments(task_id)]
+
+
+@mcp.tool(annotations=CHANGE)
+def add_comment(task_id: int, comment: str) -> dict:
+    """Add a comment to a task. Returns the created comment, with its id.
+
+    The place for progress notes, findings and questions: unlike a description edit it overwrites
+    nothing. `comment` is **markdown**, as descriptions are. It is posted under the server's own
+    Vikunja account, not the user's. There is no tool to delete one."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        return _fmt_comment(c.add_comment(task_id, comment))
+
+
+@mcp.tool(annotations=OVERWRITE)
+def edit_comment(task_id: int, comment_id: int, comment: str) -> dict:
+    """Replace the WHOLE text of a comment; Vikunja keeps no old copy. Returns the edited comment.
+
+    Use it to correct a comment. For news, add another comment instead. Take `comment_id` and the
+    current text from list_comments, and keep any HTML tags in it as they are. Vikunja only allows
+    editing comments written by the server's own account, not other people's."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        return _fmt_comment(c.edit_comment(task_id, comment_id, comment))
 
 
 def main(argv: list[str] | None = None) -> None:

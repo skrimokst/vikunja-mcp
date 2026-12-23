@@ -314,7 +314,7 @@ def test_skills_are_served_and_name_only_real_tools():
     assert "vikunja-tasks" in [s.frontmatter["name"] for s in listed]
     tool_names = {t.name for t in tools}
     for file in files:
-        mentioned = set(re.findall(r"`([a-z]+_(?:tasks?|connection))\b", file.content.decode()))
+        mentioned = set(re.findall(r"`([a-z]+_(?:tasks?|connection|comments?|labels|relation))\b", file.content.decode()))
         assert mentioned and mentioned <= tool_names
 
 
@@ -340,4 +340,7 @@ def test_tools_say_whether_they_read_change_or_overwrite():
         "update_task": (False, True),
         "complete_task": (False, False),
         "reopen_task": (False, False),
+        "list_comments": (True, None),
+        "add_comment": (False, False),
+        "edit_comment": (False, True),
     }

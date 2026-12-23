@@ -392,3 +392,41 @@ def test_projects_beyond_the_first_page_are_found():
     assert len(c.list_projects()) == 120
     assert c.resolve_project_id("P110") == 110
 
+
+# --- comments ---------------------------------------------------------------
+def test_comments_are_stored_as_html_and_listed_oldest_first():
+    sent = []
+
+    def handler(req):
+        if req.method == "GET":
+            return paged(req, [{"id": 9}, {"id": 4}])
+        sent.append((req.method, req.url.path, body_of(req)["comment"].strip()))
+        return httpx.Response(200, json={"id": 10})
+
+    c = make_client(handler)
+    assert [x["id"] for x in c.list_comments(42)] == [4, 9]
+    c.add_comment(42, "**done**")
+    assert sent == [("PUT", "/api/v1/tasks/42/comments", "<p><strong>done</strong></p>")]
+
+
+def test_edited_comment_is_re_read_because_the_answer_lacks_its_author():
+    def handler(req):
+        if req.method == "GET":
+            return paged(req, [{"id": 4, "author": {"username": "service"}}])
+        assert (req.method, req.url.path) == ("POST", "/api/v1/tasks/42/comments/4")
+        return httpx.Response(200, json={"id": 4, "author": None})
+
+    assert make_client(handler).edit_comment(42, 4, "new")["author"] == {"username": "service"}
+
+
+def test_blank_comments_are_refused_before_any_request():
+    c = make_client(lambda req: pytest.fail("no HTTP expected"))
+    for call in (lambda: c.add_comment(42, "  "), lambda: c.edit_comment(42, 4, "")):
+        with pytest.raises(VikunjaError, match="needs some text"):
+            call()
+
+
+def test_401_says_that_a_permission_may_be_missing():
+    c = make_client(lambda req: httpx.Response(401, json={"message": "invalid token"}))
+    with pytest.raises(VikunjaError, match="lacks the permission"):
+        c.add_comment(42, "x")

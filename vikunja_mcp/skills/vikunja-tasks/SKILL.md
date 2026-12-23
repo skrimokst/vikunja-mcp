@@ -4,15 +4,15 @@ description: >
   Manage tasks in a Vikunja instance: list, view, add, update, complete and
   re-open them. Use whenever the user wants to see or change Vikunja tasks or
   their project backlog: "add a task", "what's on my backlog", "list open
-  tasks", "mark HL-42 done", "reopen HL-42", "set task priority/due date", "add
-  a todo", "file these follow-ups", "vikunja". Covers choosing the
+  tasks", "mark HL-42 done", "reopen HL-42", "comment on HL-42",
+  "set task priority/due date", "add a todo", "file these follow-ups", "vikunja". Covers choosing the
   project, checking the connection, and the task conventions.
 ---
 
 # Vikunja task management
 
 Use this server's tools: `check_connection`, `list_tasks`, `get_task`, `add_task`, `update_task`,
-`complete_task`, `reopen_task`. They are **write-only: there is no delete, by design**. If the user
+`complete_task`, `reopen_task`, `list_comments`, `add_comment`, `edit_comment`. They are **write-only: there is no delete, by design**. If the user
 wants a task deleted, say so and point them to the Vikunja UI.
 
 ## Startup: run this once per conversation, before anything else
@@ -93,6 +93,10 @@ other task.
   one. To add to one, use `description_append`; `description` replaces all of it.
   Checklists are `- [ ]` and `- [x]`. If a description contains HTML tags, such as a mention, keep
   them as they are when rewriting it.
+- **Comments** are for progress, findings and questions, so the description stays the statement of
+  the work. `get_task` leaves them out: before working on a task, read `list_comments` too. Comment
+  when something is worth knowing later, not for every step. `edit_comment` is for correcting one,
+  and works only on comments from the server's own account.
 - **Updates** change only the fields you pass.
 - Never put passwords, tokens or keys in a task.
 
