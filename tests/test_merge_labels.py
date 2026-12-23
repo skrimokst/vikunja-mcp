@@ -32,6 +32,10 @@ class Fake:
         if req.method != "GET":
             self.writes.append((req.method, *parts))
         if req.method == "PUT":
+            if parts == ["labels"]:
+                new = max(self.labels) + 1
+                self.labels[new] = json.loads(req.content)["title"]
+                return httpx.Response(201, json={"id": new})
             if not self.ignore_attach:
                 self.tasks[int(parts[1])].add(json.loads(req.content)["label_id"])
             return httpx.Response(201, json={})
@@ -93,3 +97,41 @@ def test_only_limits_it_to_one_name(tmp_path):
     fake = Fake()
     assert go(fake, tmp_path, apply=True, only="ui") == 0
     assert fake.writes == []
+
+
+def names(fake):
+    return {i: sorted(fake.labels[x].lower() for x in has) for i, has in fake.tasks.items()}
+
+
+def test_split_uses_the_kept_label_and_creates_a_missing_one_once(tmp_path):
+    fake = Fake()
+    fake.labels |= {5: "bug,infra", 6: "infra, ui"}
+    fake.tasks |= {14: {3, 5}, 15: {5}, 16: {6}}
+    assert go(fake, tmp_path, apply=True, split_commas=True) == 0
+    assert sorted(fake.labels.values()) == ["bug", "infra", "ui"]
+    assert names(fake)[14] == names(fake)[15] == ["bug", "infra"] and names(fake)[16] == ["infra", "ui"]
+
+
+def test_split_after_the_merge_has_already_run(tmp_path):
+    fake = Fake()
+    fake.tasks[14] = {5}
+    assert go(fake, tmp_path, apply=True) == 0
+    assert "a,b" in fake.labels.values()  # left alone without the option
+    assert go(fake, tmp_path, apply=True, split_commas=True) == 0
+    assert names(fake)[14] == ["a", "b"] and "a,b" not in fake.labels.values()
+
+
+def test_split_deletes_nothing_when_a_label_did_not_stick(tmp_path):
+    fake = Fake(ignore_attach=True)
+    fake.tasks = {14: {5}}
+    fake.labels = {4: "a", 5: "a,b", 6: "b"}
+    assert go(fake, tmp_path, apply=True, split_commas=True) == 1
+    assert fake.labels[5] == "a,b"
+
+
+def test_split_can_use_an_existing_label_for_a_variant(tmp_path):
+    fake = Fake()
+    fake.labels[5] = "bugs,ui"
+    fake.tasks[14] = {5}
+    assert go(fake, tmp_path, apply=True, split_commas=True, use={"bugs": "bug"}) == 0
+    assert names(fake)[14] == ["bug", "ui"] and sorted(fake.labels.values()) == ["bug", "ui"]

@@ -6,6 +6,10 @@ further down. Upgrade every machine first, or an old server goes on making copie
     uv run python scripts/merge_duplicate_labels.py --url https://vikunja.example.com            # shows the plan
     uv run python scripts/merge_duplicate_labels.py --url https://vikunja.example.com --apply    # does it
 
+Add --split-commas to also split names such as "infra,security", which are several labels saved as one:
+every task that has it gets the separate labels, and then the combined one is deleted. If a part is a
+variant of a label you already have, name the one to use: --use foundations=foundation
+
 Without --apply it only reads. With it, for each name (ignoring case) it keeps the copy that most
 tasks use, puts that one on every task that has another copy, checks that it is there, and only then
 deletes the others. It first saves all labels and which tasks have them to a JSON file. It is safe to
@@ -13,7 +17,8 @@ run again after a failure.
 
 The token comes from VIKUNJA_API_TOKEN and must see every project that uses the labels: a task it
 cannot see would lose its label. It needs these permissions: projects read all; tasks read all and read
-one; labels read all; and for --apply, labels delete and adding labels to tasks. The server's own token
+one; labels read all; and for --apply, labels delete and adding labels to tasks (labels create too, if
+the plan for --split-commas shows a new label). The server's own token
 should not have labels delete, so make a temporary one, from the same account: Vikunja lets only the
 account that created a label delete it.
 """
@@ -71,41 +76,93 @@ def plan(labels: list[dict], tasks: dict[int, dict]) -> list[dict]:
     return merges
 
 
+def plan_splits(
+    labels: list[dict], tasks: dict[int, dict], merges: list[dict], use: dict[str, str] | None = None
+) -> list[dict]:
+    """One entry per label with a comma: its parts, with the id of the label to use, and its tasks."""
+    ids = {key(x): x["id"] for x in labels} | {m["name"]: m["keep"] for m in merges}
+    splits: dict[str, dict] = {}
+    for label in labels:
+        name = key(label)
+        parts = list(dict.fromkeys((use or {}).get(p.strip(), p.strip()) for p in name.split(",") if p.strip()))
+        if "," in name and parts:
+            on = [t["id"] for t in tasks.values() if label["id"] in {x["id"] for x in t.get("labels") or []}]
+            s = splits.setdefault(name, {"name": name, "parts": {p: ids.get(p) for p in parts}, "drop": [], "move": []})
+            s["drop"].append(label["id"])
+            s["move"] = sorted({*s["move"], *on})
+    return [splits[name] for name in sorted(splits)]
+
+
 def merge(c: VikunjaClient, m: dict) -> list[str]:
-    """Carry out one merge. Returns the problems; deletes nothing unless every task was moved."""
-    for task_id in m["move"]:
-        try:
-            c._request("PUT", f"/tasks/{task_id}/labels", json={"label_id": m["keep"]})
-        except VikunjaError as e:
-            if e.status != 400:  # 400: the task already has it
-                raise
-    lost = [i for i in m["move"] if m["keep"] not in {x["id"] for x in c.get_task(i).get("labels") or []}]
+    return replace(c, m["name"], [m["keep"]], m["drop"], m["move"])
+
+
+def split(c: VikunjaClient, s: dict, created: dict[str, int]) -> list[str]:
+    """Carry out one split. ``created`` remembers new labels, so that two splits share them."""
+    for name, label_id in s["parts"].items():
+        if label_id is None and name not in created:
+            created[name] = c._request("PUT", "/labels", json={"title": name})["id"]
+    return replace(c, s["name"], [i or created[name] for name, i in s["parts"].items()], s["drop"], s["move"])
+
+
+def replace(c: VikunjaClient, name: str, put: list[int], drop: list[int], tasks: list[int]) -> list[str]:
+    """Put labels on the tasks, then delete others. Returns the problems; deletes nothing unless every
+    task has the new labels."""
+    lost = []
+    for task_id in tasks:
+        for label_id in put:
+            try:
+                c._request("PUT", f"/tasks/{task_id}/labels", json={"label_id": label_id})
+            except VikunjaError as e:
+                if e.status != 400:  # 400: the task already has it
+                    raise
+        if not set(put) <= {x["id"] for x in c.get_task(task_id).get("labels") or []}:
+            lost.append(task_id)
     if lost:
-        return [f"{m['name']}: label {m['keep']} is not on tasks {lost}, so nothing was deleted"]
+        return [f"{name}: labels {put} are not all on tasks {lost}, so nothing was deleted"]
     problems = []
-    for label_id in m["drop"]:
+    for label_id in drop:
         try:
             c._request("DELETE", f"/labels/{label_id}")
         except VikunjaError as e:
             if e.status == 401:  # the permission is missing, so every other delete would fail too
                 raise
             if e.status != 404:
-                problems.append(f"{m['name']}: label {label_id} was not deleted: {e}")
+                problems.append(f"{name}: label {label_id} was not deleted: {e}")
     return problems
 
 
-def run(c: VikunjaClient, *, apply: bool, only: str | None = None, backup_dir: Path = Path(".")) -> int:
+def run(
+    c: VikunjaClient,
+    *,
+    apply: bool,
+    only: str | None = None,
+    split_commas: bool = False,
+    use: dict[str, str] | None = None,
+    backup_dir: Path = Path("."),
+) -> int:
     print("Reading projects, tasks and labels...")
     labels, tasks = read(c)
-    merges = [m for m in plan(labels, tasks) if not only or m["name"] == only.strip().lower()]
+    every_merge = plan(labels, tasks)
+    merges = [m for m in every_merge if not only or m["name"] == only.strip().lower()]
+    splits = plan_splits(labels, tasks, every_merge, use)
+    if split_commas:
+        splits = [s for s in splits if not only or s["name"] == only.strip().lower()]
+        merges = [m for m in merges if "," not in m["name"]]  # the split takes care of every copy
 
     print(f"\n{len(labels)} labels, {len(tasks)} tasks. Names to merge: {len(merges)}")
     for m in merges:
         print(f"  {m['name']}: keep {m['keep']}, delete {len(m['drop'])}, re-label {len(m['move'])} tasks")
-    commas = sorted({x["title"] for x in labels if "," in x["title"]})
-    if commas:
-        print(f"\nThese names contain a comma and may be several labels in one. They are left alone: {commas}")
-    if not merges:
+    if splits and not split_commas:
+        names = [s["name"] for s in splits]
+        print(f"\nThese names contain a comma and are left alone; --split-commas splits them: {names}")
+        splits = []
+    if splits:
+        print(f"\nNames to split: {len(splits)}")
+    for s in splits:
+        parts = ", ".join(f"{name} ({i or 'new label'})" for name, i in s["parts"].items())
+        print(f"  {s['name']}: into {parts}, delete {len(s['drop'])}, re-label {len(s['move'])} tasks")
+    if not merges and not splits:
         return 0
     if not apply:
         print("\nNothing was changed. Add --apply to do this.")
@@ -120,6 +177,11 @@ def run(c: VikunjaClient, *, apply: bool, only: str | None = None, backup_dir: P
         found = merge(c, m)
         problems += found
         print(f"  {m['name']}: {'has problems' if found else 'merged'}")
+    created: dict[str, int] = {}
+    for s in splits:
+        found = split(c, s, created)
+        problems += found
+        print(f"  {s['name']}: {'has problems' if found else 'split'}")
     for p in problems:
         print(f"PROBLEM {p}")
     return 1 if problems else 0
@@ -130,14 +192,19 @@ def main() -> int:
     ap.add_argument("--url", default=os.environ.get("VIKUNJA_URL"), help="default: VIKUNJA_URL")
     ap.add_argument("--apply", action="store_true", help="make the changes; without it, only show them")
     ap.add_argument("--only", metavar="NAME", help="merge just this name, for example to try it out")
+    ap.add_argument("--split-commas", action="store_true", help="also split names that contain a comma")
+    ap.add_argument("--use", action="append", default=[], metavar="PART=LABEL", help="with --split-commas: use LABEL for PART")
     args = ap.parse_args()
+    use = dict(x.lower().split("=", 1) for x in args.use if "=" in x)
+    if len(use) != len(args.use) or (use and not args.split_commas):
+        ap.error("--use takes PART=LABEL, once per part, and needs --split-commas")
     token = os.environ.get("VIKUNJA_API_TOKEN")
     if not args.url or not token:
         ap.error("needs --url (or VIKUNJA_URL), and VIKUNJA_API_TOKEN in the environment")
     truststore.inject_into_ssl()
     try:
         with VikunjaClient(args.url, token) as c:
-            return run(c, apply=args.apply, only=args.only)
+            return run(c, apply=args.apply, only=args.only, split_commas=args.split_commas, use=use)
     except VikunjaError as e:
         print(f"STOPPED: {e}\nNo task has lost a label. Fix the cause and run it again.", file=sys.stderr)
         return 2
