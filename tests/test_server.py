@@ -340,6 +340,7 @@ def test_tools_say_whether_they_read_change_or_overwrite():
         "add_task": (False, False),
         "update_task": (False, True),
         "complete_task": (False, False),
+        "check_item": (False, False),
         "reopen_task": (False, False),
         "list_labels": (True, None),
         "add_relation": (False, False),

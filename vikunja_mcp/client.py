@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .markup import to_vk_html
+from .markup import set_checkbox, to_vk_html
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _USERNAME_RE = re.compile(r"^[^\s'\"&|()\\]+$")  # keeps a name from adding conditions to a filter
@@ -61,6 +61,11 @@ def _comment_html(text: str) -> str:
 def check_progress(progress: int | None) -> None:
     if progress is not None and not (0 <= progress <= 100):
         raise VikunjaError("progress must be 0..100 (percent)")
+
+
+def _percent_done(progress: int) -> float:
+    """Percent -> Vikunja's own steps, rounded down; but anything started shows as started."""
+    return max(progress // 10, 1 if progress else 0) / 10
 
 
 class VikunjaClient:
@@ -356,8 +361,7 @@ class VikunjaClient:
         if priority is not None:
             task["priority"] = priority
         if progress is not None:
-            # Vikunja's own steps, rounded down; but anything started shows as started.
-            task["percent_done"] = max(progress // 10, 1 if progress else 0) / 10
+            task["percent_done"] = _percent_done(progress)
         if due is not _UNSET:
             task["due_date"] = to_vk_date(due)  # "" -> None -> clears
         result = self._request("POST", f"/tasks/{task_id}", json=task)
@@ -368,6 +372,24 @@ class VikunjaClient:
         if labels or detach:
             result = self.get_task(task_id)  # same reason as add_task: the POST predates the attach
         return result
+
+    def check_item(
+        self, task_id: int, item: str, checked: bool = True, other_items: int = 0, other_done: int = 0
+    ) -> tuple[dict, int, int]:
+        """Tick one checklist item and set the progress from all the work in the task: its checkboxes,
+        plus ``other_items`` that have none. Returns the task, and the ticked and total checkboxes.
+
+        The description is read right before it is written, and only the one checkbox changes."""
+        if not 0 <= other_done <= other_items:
+            raise VikunjaError("other_done must be between 0 and other_items")
+        task = self.get_task(task_id)
+        try:
+            task["description"], ticked, boxes = set_checkbox(task.get("description"), item, checked)
+        except ValueError as e:
+            raise VikunjaError(f"{e}. Nothing was changed.") from e
+        progress = 100 * (ticked + other_done) // (boxes + other_items)
+        task["percent_done"] = _percent_done(progress) if progress or not ticked + other_done else 0.1
+        return self._request("POST", f"/tasks/{task_id}", json=task), ticked, boxes
 
     def set_done(self, task_id: int, done: bool) -> dict:
         task = self.get_task(task_id)

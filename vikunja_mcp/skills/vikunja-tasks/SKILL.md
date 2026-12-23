@@ -133,8 +133,11 @@ When the user asks you to work on a Vikunja task, keep it up to date without ask
 1. Read it first with `get_task` and `list_comments`.
 2. Count the separate items in it: checkboxes, bullet points, paragraphs, anything that is one piece of
    work. A single piece of work counts as one item.
-3. Each time you finish an item, call `update_task`: tick its checkbox if it has one, and set `progress`
-   to the share of items done, such as 33 for 1 of 3. The server does the rounding.
+3. Each time you finish an item, update the task:
+   - **It has a checkbox:** `check_item`, which also sets the progress. The server counts the checkboxes
+     itself. If the task has other work too, pass it every time as `other_items` and `other_done`.
+   - **It has none:** `update_task` with `progress`, the share of all items done, checkboxes included: 1 of
+     3 is 33. The server does the rounding.
 4. Use `add_comment` for results, blockers and significant changes, with enough detail for someone who
    wasn't here. Don't comment on every small step.
 5. Change the description only when the work itself changes, such as its scope, and say so in a comment.

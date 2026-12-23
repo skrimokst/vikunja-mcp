@@ -73,6 +73,8 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   Checklists use the editor's own `data-checked` markup. The known gap is tables with merged cells or
   lists in a cell. Keep `update_task`'s append on the **raw stored HTML** (never re-read through
   `from_vk_html`), so appends stay exact regardless of read-side conversion.
+- **`check_item` edits the raw stored HTML** (`set_checkbox` in `markup.py`), never a converted copy: every
+  character outside that one checkbox must stay as it was.
 - **Never list tasks through a view.** A view's own filter always applies, so tasks go missing silently.
   `/projects/{id}/tasks` was once avoided as returning a partial subset; checked on 2.9.1, it is complete.
 - **Project 11 is the test project**: live checks may create and change anything there.

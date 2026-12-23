@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from vikunja_mcp.markup import from_vk_html, to_vk_html
+from vikunja_mcp.markup import from_vk_html, set_checkbox, to_vk_html
 
 
 def task_item(text: str, checked: bool, rest: str = "") -> str:
@@ -72,3 +72,42 @@ def test_everyday_markdown_lists():
 
 def test_empty_checkbox_item():
     assert 'data-checked="false"' in to_vk_html("- [ ]")
+
+
+# --- ticking one item -------------------------------------------------------
+STORED = (
+    '<p>Do it:</p><ul data-type="taskList"><li data-checked="false" data-task-id="a" data-type="taskItem"><label>'
+    '<input type="checkbox"><span></span></label><div><p>write <strong>docs</strong> &amp; tests</p>\n'
+    '<ul data-type="taskList"><li data-checked="true" data-type="taskItem"><label><input type="checkbox" '
+    'checked="checked"><span></span></label><div><p>run tests</p></div></li></ul></div></li></ul>'
+    '<ul><li><p>write docs too</p></li></ul><table><tr><td colspan="2"><p>kept</p></td></tr></table>'
+)
+
+
+def test_ticking_changes_only_that_checkbox():
+    html, done, total = set_checkbox(STORED, "write **docs** & tests", True)
+    assert (done, total) == (2, 2)
+    assert html == STORED.replace('data-checked="false" data-task-id="a"', 'data-checked="true" data-task-id="a"').replace(
+        '<input type="checkbox"><span>', '<input type="checkbox" checked="checked"><span>', 1)
+    assert set_checkbox(html, "- [x] Write docs & tests", False) == (STORED, 1, 2)  # and back again
+
+
+def test_ticking_a_nested_item_by_part_of_its_text():
+    html, done, total = set_checkbox(STORED, "run", False)
+    assert (done, total) == (0, 2) and "checked=\"checked\"" not in html
+
+
+@pytest.mark.parametrize("html, item, message", [
+    (STORED, "tests", "2 checklist items match"),
+    (STORED, "deploy", "no checklist items match .* The items are: write docs & tests; run tests"),
+    (STORED, "", "2 checklist items match|no checklist items match"),
+    ("<p>none</p>", "x", "no checklist"),
+])
+def test_unclear_item_is_an_error(html, item, message):
+    with pytest.raises(ValueError, match=message):
+        set_checkbox(html, item, True)
+
+
+def test_ticking_works_on_what_we_store_ourselves():
+    html, *_ = set_checkbox(to_vk_html("- [ ] one\n- [ ] use `a < b`"), "use `a < b`", True)
+    assert from_vk_html(html) == "- [ ] one\n- [x] use `a < b`"

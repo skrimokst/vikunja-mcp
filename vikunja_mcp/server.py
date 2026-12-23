@@ -37,8 +37,8 @@ start of a session. Before the first use in a session, run check_connection once
 Mark a task done only when the user says so, or when the project's instructions say when to. If
 neither is clear, ask the user to decide for this task or to give a rule for the project.
 
-While you work on a Vikunja task that the user gave you, keep it up to date without asking: set its
-progress with update_task, and report results, blockers and significant changes with add_comment.
+While you work on a Vikunja task that the user gave you, keep it up to date without asking: tick
+checklist items with check_item, set the progress with update_task, and report results, blockers and significant changes with add_comment.
 
 A default project is often deliberately NOT set, because one machine works across several projects.
 So next_tasks, list_tasks and add_task take a project_id, which overrides any default. If a tool says it needs a
@@ -470,7 +470,7 @@ def update_task(
     Pass `description` as **markdown** — it is converted to the HTML Vikunja stores. To
     edit a description, start from what get_task returned, change only what you mean to, and keep any
     HTML tags in it as they are. This replaces the WHOLE description and Vikunja keeps no old copy.
-    Tick a checklist item by changing its "- [ ]" to "- [x]". Descriptions are markdown both ways.
+    To tick a checklist item, use check_item. Descriptions are markdown both ways.
 
     `progress` is the percent done, 0..100, rounded down to a multiple of 10, but
     at least 10 once anything is done. Work it out from the
@@ -506,6 +506,30 @@ def update_task(
     with _client(cfg) as c:
         t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, progress=progress, **changed)
     return _fmt_task(t)
+
+
+@mcp.tool(annotations=CHANGE)
+def check_item(
+    task_id: int, item: str, checked: bool = True, other_items: int = 0, other_done: int = 0
+) -> dict:
+    """Tick a checklist item in a task's description (checked=false unticks it) and update the progress.
+    Returns the updated task, plus `checklist`: {done, total}.
+
+    Use this rather than update_task to tick items: it changes only that checkbox and leaves the rest of
+    the description exactly as it is.
+
+    `item` is the item's text as get_task shows it, or a part that no other item has.
+
+    Progress covers ALL the work in the task, and the server counts only the checkboxes. If the task also
+    has work without a checkbox (a bullet, a paragraph), pass how many such pieces there are as
+    `other_items` and how many of them are finished as `other_done`, on every call: nothing remembers
+    them. Example: 1 of 3 boxes ticked, plus 2 paragraphs of which 1 is finished, is 2 of 5, so 40%.
+    When you finish a piece that has no checkbox, set the progress with update_task instead."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        task, ticked, boxes = c.check_item(task_id, item, checked, other_items, other_done)
+    return {**_fmt_task(task), "checklist": {"done": ticked, "total": boxes}}
 
 
 @mcp.tool(annotations=READ)

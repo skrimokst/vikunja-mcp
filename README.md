@@ -202,6 +202,7 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | `get_task(task_id)` | one task, including its description (returned as **markdown** — see below) |
 | `add_task(title, project_id?, description?, priority?, due?, labels?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing) |
 | `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?, progress?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name; `progress` is 0..100, rounded down to tens (at least 10 once started); `due=""`/`description=""` clear; `description_append` grows the description (see below) |
+| `check_item(task_id, item, checked=true, other_items=0, other_done=0)` | tick one checklist item, leaving the rest of the description untouched, and set the progress from the checkboxes plus any other work |
 | `list_labels(search?)` | names of the existing labels, to reuse instead of creating near-duplicates |
 | `complete_task(task_id)` / `reopen_task(task_id)` | mark done / not done |
 | `add_relation(task_id, kind, other_task_id)` | relate two tasks: `subtask`, `parenttask`, `blocking`, `blocked`, `precedes`, `follows`, `duplicateof`, `duplicates`, `related`. Vikunja adds the inverse |

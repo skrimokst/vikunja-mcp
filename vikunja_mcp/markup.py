@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from html import escape as _escape_html
+from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_core import StateCore
@@ -135,3 +136,76 @@ def from_vk_html(html: str | None) -> str:
     if not html:
         return ""
     return _Converter(heading_style="ATX", bullets="*", code_language_callback=_code_language).convert(html).strip()
+
+
+class _Checklist(HTMLParser):
+    """Finds the checklist items in stored HTML, and where their tags are, so that one can be changed
+    without touching anything else."""
+
+    def __init__(self, html: str):
+        super().__init__()
+        self._lines = [0]
+        for line in html.split("\n"):
+            self._lines.append(self._lines[-1] + len(line) + 1)
+        self.items: list[dict] = []
+        self._open: list[dict] = []  # the <li>s we are in; plain ones too, so their text stays theirs
+        self.text = ""
+        self.feed(html)
+        self.close()
+
+    def _tag(self) -> tuple[int, str]:
+        line, column = self.getpos()
+        return self._lines[line - 1] + column, self.get_starttag_text() or ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "li":
+            checked = dict(attrs).get("data-checked")
+            item = {"text": "", "checked": checked == "true", "tags": [self._tag()]}
+            self._open.append(item)
+            if checked is not None:
+                self.items.append(item)
+        elif tag == "input" and self._open and dict(attrs).get("type") == "checkbox":
+            self._open[-1]["tags"].append(self._tag())
+
+    def handle_endtag(self, tag):
+        if tag == "li" and self._open:
+            self._open.pop()
+
+    def handle_data(self, data):
+        self.text += data
+        if self._open:
+            self._open[-1]["text"] += data
+
+
+def _same(text: str) -> str:
+    """What has to match when an item is looked up: the text, but not its spacing or case."""
+    return "".join(text.split()).casefold()
+
+
+def set_checkbox(html: str | None, item: str, checked: bool) -> tuple[str, int, int]:
+    """Tick or untick one checklist item in stored HTML and leave every other character as it is.
+
+    ``item`` is its markdown text, or a part that only one item has. Returns the new HTML, the number
+    of ticked boxes and the number of boxes. Raises ValueError when it is not clear which one is meant."""
+    html = html or ""
+    items = _Checklist(html).items
+    if not items:
+        raise ValueError("the description has no checklist")
+    wanted = _same(_Checklist(to_vk_html(re.sub(r"^\s*[-*+]\s+(\[[ xX]\]\s*)?", "", item))).text)
+    found = [x for x in items if _same(x["text"]) == wanted]
+    if not found and wanted:
+        found = [x for x in items if wanted in _same(x["text"])]
+    if len(found) != 1:
+        names = "; ".join(" ".join(x["text"].split()) for x in items)
+        raise ValueError(f"{len(found) or 'no'} checklist items match {item!r}. The items are: {names}")
+    target = found[0]
+    for start, tag in sorted(target["tags"], reverse=True):  # from the end, so offsets stay right
+        if tag.lower().startswith("<li"):
+            new = re.sub(r"""data-checked=("[^"]*"|'[^']*'|[^\s>]+)""", f'data-checked="{str(checked).lower()}"', tag)
+        else:
+            new = re.sub(r"""\s+checked(=("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s/>])""", "", tag)
+            if checked:
+                new = re.sub(r"\s*/?>$", ' checked="checked">', new)
+        html = html[:start] + new + html[start + len(tag):]
+    target["checked"] = checked
+    return html, sum(x["checked"] for x in items), len(items)

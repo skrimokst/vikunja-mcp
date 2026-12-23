@@ -574,3 +574,35 @@ def test_next_tasks_filter_includes_finished_work_that_is_not_marked_done():
 
     make_client(handler).get_next_tasks(7, date(2027, 3, 1))
     assert seen == ["done = false && (priority >= 4 || due_date < '2027-03-01T00:00:00Z' || percent_done > 0)"]
+
+
+# --- check_item -------------------------------------------------------------
+@pytest.mark.parametrize("item, checked, other, stored", [
+    ("two", True, (0, 0), 0.6),  # 2 of 3 boxes
+    ("two", True, (2, 1), 0.6),  # 3 of 5
+    ("two", True, (2, 0), 0.4),  # 2 of 5
+    ("one", False, (0, 0), 0),
+    ("two", True, (300, 0), 0.1),  # started, however little
+])
+def test_check_item_counts_boxes_and_other_work(item, checked, other, stored):
+    posted = {}
+
+    def handler(req):
+        if req.method == "POST":
+            posted.update(body_of(req))
+        return httpx.Response(200, json={
+            "id": 42, "title": "keep", "description": to_vk_html("- [x] one\n- [ ] two\n- [ ] three")})
+
+    make_client(handler).check_item(42, item, checked, *other)
+    assert posted["percent_done"] == stored and posted["title"] == "keep"
+
+
+def test_check_item_changes_nothing_when_the_item_is_unknown():
+    def handler(req):
+        assert req.method == "GET"
+        return httpx.Response(200, json={"id": 42, "description": to_vk_html("- [ ] one")})
+
+    with pytest.raises(VikunjaError, match="Nothing was changed"):
+        make_client(handler).check_item(42, "nope")
+    with pytest.raises(VikunjaError, match="other_done"):
+        make_client(handler).check_item(42, "one", True, 1, 2)
