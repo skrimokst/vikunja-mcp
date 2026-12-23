@@ -24,7 +24,7 @@ launches the server on demand). You need three things:
    ```
 2. **An MCP client** to register the server with — Claude Code or Claude Desktop.
 3. **A Vikunja `service`-account API token** (scoped minimally: task read/create/update,
-   task read-all for listing, label read/create, and for comments read-all/create/update) plus your instance URL. With a **project ID**
+   task read-all for listing, label read/create, adding and removing labels on tasks, and for comments read-all/create/update) plus your instance URL. With a **project ID**
    the token needs no 'read all projects' scope. Share the target project with that account.
 
 The first install (`uv tool install` or `uv sync`) needs network access — `uv` fetches a matching
@@ -189,7 +189,8 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | `list_tasks(project_id?, include_done=false, search?, labels?, min_priority?, due_before?)` | open tasks (or all) that meet every condition, sorted open→priority→id. `search="#12"` finds UI number 12 |
 | `get_task(task_id)` | one task, including its description (returned as **markdown** — see below) |
 | `add_task(title, project_id?, description?, priority?, due?, labels?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing) |
-| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?)` | change only the passed fields; `due=""`/`description=""` clear; `description_append` grows the description (see below) |
+| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name; `due=""`/`description=""` clear; `description_append` grows the description (see below) |
+| `list_labels(search?)` | names of the existing labels, to reuse instead of creating near-duplicates |
 | `complete_task(task_id)` / `reopen_task(task_id)` | mark done / not done |
 | `list_comments(task_id)` | a task's comments, oldest first (markdown) |
 | `add_comment(task_id, comment)` | add one (markdown), posted as the token's account |

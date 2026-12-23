@@ -477,3 +477,39 @@ def test_unknown_label_is_an_error_not_an_empty_list():
     # ...but a token that cannot read labels can still list tasks.
     c = make_client(lambda req: _labelled(req, label_status=401))
     assert c.get_project_tasks(7, labels=["bgu"]) == []
+
+
+# --- label list and removal -------------------------------------------------
+def test_list_labels_gives_each_name_once():
+    c = make_client(lambda req: paged(req, [{"id": 1, "title": "ui"}, {"id": 2, "title": "Bug"}, {"id": 3, "title": "bug"}]))
+    assert c.list_labels() == ["Bug", "ui"]
+    assert c.list_labels("BU") == ["Bug"]
+
+
+def _label_client(calls):
+    def handler(req):
+        calls.append((req.method, req.url.path.removeprefix("/api/v1")))
+        if req.method == "GET":
+            return httpx.Response(200, json={"id": 42, "labels": [
+                {"id": 1, "title": "Bug"}, {"id": 2, "title": "bug"}, {"id": 3, "title": "ui"}]})
+        return httpx.Response(200, json={"id": 42})
+
+    return make_client(handler)
+
+
+def test_remove_labels_detaches_every_label_with_the_name_and_keeps_the_rest():
+    calls = []
+    _label_client(calls).update_task(42, remove_labels=["BUG"])
+    assert [p for m, p in calls if m == "DELETE"] == ["/tasks/42/labels/1", "/tasks/42/labels/2"]
+    assert calls[-1] == ("GET", "/tasks/42")  # re-read, so the caller sees the labels that are left
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"remove_labels": ["bgu"], "title": "x"}, "nothing was changed"),
+    ({"remove_labels": ["ui"], "labels": ["UI"]}, "both add and remove"),
+])
+def test_bad_label_removal_changes_nothing(kwargs, message):
+    calls = []
+    with pytest.raises(VikunjaError, match=message):
+        _label_client(calls).update_task(42, **kwargs)
+    assert all(m == "GET" for m, _ in calls)

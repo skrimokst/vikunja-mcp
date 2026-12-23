@@ -12,7 +12,7 @@ description: >
 # Vikunja task management
 
 Use this server's tools: `check_connection`, `list_tasks`, `get_task`, `add_task`, `update_task`,
-`complete_task`, `reopen_task`, `list_comments`, `add_comment`, `edit_comment`. They are **write-only: there is no delete, by design**. If the user
+`complete_task`, `reopen_task`, `list_labels`, `list_comments`, `add_comment`, `edit_comment`. They are **write-only: there is no delete, by design**. If the user
 wants a task deleted, say so and point them to the Vikunja UI.
 
 ## Startup: run this once per conversation, before anything else
@@ -90,8 +90,9 @@ distinctive word, and try another before saying that a task doesn't exist.
 - **Priority** is `0..5`: `0` Unset, `1` Low, `2` Medium, `3` High, `4` Urgent, `5` DO NOW. In
   Eisenhower terms, `4` and above is "urgent".
 - **Due dates** are `yyyy-MM-dd`. `due=""` clears one.
-- **Labels** are shared by all projects and created if missing, so a typo makes a new label. Reuse
-  the spelling already on the project's tasks. Updates only add labels; removing one is done in the
+- **Labels** are shared by all projects and created if missing, so a typo makes a new label. Check
+  `list_labels` and reuse what is there; say so when you do create one. On `update_task`, `labels`
+  adds and `remove_labels` takes a label off that task. Deleting a label altogether is done in the
   UI.
 - **Descriptions** are markdown both ways. `list_tasks` leaves them out, so use `get_task` to read
   one. To add to one, use `description_append`; `description` replaces all of it.

@@ -303,7 +303,7 @@ def add_task(
     priority is 0..5 (0=Unset 1=Low 2=Medium 3=High 4=Urgent 5=DO NOW). due is `yyyy-MM-dd`.
 
     `labels` are plain names, matched case-insensitively against existing labels and CREATED if
-    missing, then attached — so a typo silently makes a new label rather than failing. Vikunja
+    missing, then attached (list_labels shows the existing ones) — so a typo silently makes a new label rather than failing. Vikunja
     ignores labels on create, so they are attached in a second step and the task is re-read: the
     labels you get back are what is really on the task. The task is created BEFORE the labels are
     attached, so if label attachment errors the task still exists — do not retry the whole create,
@@ -336,6 +336,7 @@ def update_task(
     priority: int | None = None,
     due: str | None = None,
     labels: list[str] | None = None,
+    remove_labels: list[str] | None = None,
 ) -> dict:
     """Update a task; only the fields you pass change (read-modify-write). Pass due="" to clear
     the due date, description="" to clear the description. Returns the updated task.
@@ -354,7 +355,11 @@ def update_task(
     Split chunks on BLOCK boundaries (between paragraphs, list items, whole code fences). Each
     chunk is converted as standalone markdown, so a chunk cut mid-block — half a fenced code
     block, a table split across two calls — converts wrongly and cannot be repaired by the next
-    chunk. `labels` are additive: they are attached, never removed."""
+    chunk.
+
+    `labels` are added to the ones the task has, and created if missing, so check list_labels for the
+    spelling in use. `remove_labels` takes labels off this task by name, ignoring case; the label
+    itself stays available. If the task lacks one of them, nothing is changed at all."""
     cfg = load_config()
     _require_ready(cfg)
     changed: dict = {}
@@ -367,8 +372,20 @@ def update_task(
     if due is not None:
         changed["due"] = due
     with _client(cfg) as c:
-        t = c.update_task(task_id, priority=priority, labels=labels, **changed)
+        t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, **changed)
     return _fmt_task(t)
+
+
+@mcp.tool(annotations=READ)
+def list_labels(search: str | None = None) -> list[str]:
+    """List the names of existing labels, optionally only those containing `search`.
+
+    Labels are shared by all projects. Check here before adding a label, because a name that does
+    not exist yet is created: reuse "bug" rather than making "bugs"."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        return c.list_labels(search)
 
 
 @mcp.tool(annotations=CHANGE)

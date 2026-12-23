@@ -1,6 +1,6 @@
 """Thin Vikunja REST client — only the endpoints the task tools need.
 
-Write-only by design: no delete. The quirks this handles, each forced by Vikunja's API:
+Write-only by design: no delete (taking a label off a task keeps the label). The quirks this handles, each forced by Vikunja's API:
 paginated fetch, label create-then-attach, read-modify-write updates, date
 coercion, and converting descriptions to the HTML Vikunja stores (see ``markup.py``).
 """
@@ -221,6 +221,23 @@ class VikunjaClient:
         return self._request("GET", f"/tasks/{task_id}")
 
     # --- labels (global; create-if-missing, then attach) ---------------------
+    def list_labels(self, search: str | None = None) -> list[str]:
+        """Label names, sorted. Several labels can share a name; each name is given once."""
+        names: dict[str, str] = {}
+        for label in self._get_all("/labels"):
+            names.setdefault(_label_key(label.get("title")), str(label.get("title") or "").strip())
+        return [names[k] for k in sorted(names) if k and _label_key(search) in k]
+
+    def _labels_to_detach(self, task: dict, names: list[str]) -> list[int]:
+        """Ids of the task's labels with these names, every label that shares a name included."""
+        on_task = [(_label_key(x.get("title")), int(x["id"])) for x in task.get("labels") or []]
+        wanted = {_label_key(n) for n in names if n.strip()}
+        missing = wanted - {key for key, _ in on_task}
+        if missing:
+            has = ", ".join(sorted({key for key, _ in on_task})) or "none"
+            raise VikunjaError(f"the task has no label {', '.join(sorted(missing))}; nothing was changed. Its labels: {has}.")
+        return [label_id for key, label_id in on_task if key in wanted]
+
     def _attach_labels(self, task_id: int, labels: list[str]) -> None:
         names = [n.strip() for n in labels if n.strip()]
         if not names:
@@ -281,6 +298,7 @@ class VikunjaClient:
         priority: int | None = None,
         due: Any = _UNSET,
         labels: list[str] | None = None,
+        remove_labels: list[str] | None = None,
     ) -> dict:
         """Read-modify-write: only provided fields change. ``description=""`` clears the
         description; ``due=""`` clears the due date.
@@ -296,7 +314,11 @@ class VikunjaClient:
                 "pass description or description_append, not both — the first replaces the "
                 "description, the second grows it, and together they are ambiguous."
             )
+        both = {_label_key(n) for n in labels or []} & {_label_key(n) for n in remove_labels or []}
+        if both - {""}:
+            raise VikunjaError(f"cannot both add and remove a label: {', '.join(sorted(both))}")
         task = self.get_task(task_id)
+        detach = self._labels_to_detach(task, remove_labels or [])  # before any write, so a typo changes nothing
         if title is not _UNSET:
             task["title"] = title
         if description is not _UNSET:
@@ -310,8 +332,11 @@ class VikunjaClient:
         if due is not _UNSET:
             task["due_date"] = to_vk_date(due)  # "" -> None -> clears
         result = self._request("POST", f"/tasks/{task_id}", json=task)
+        for label_id in detach:
+            self._request("DELETE", f"/tasks/{task_id}/labels/{label_id}")
         if labels:
             self._attach_labels(task_id, labels)
+        if labels or detach:
             result = self.get_task(task_id)  # same reason as add_task: the POST predates the attach
         return result
 
