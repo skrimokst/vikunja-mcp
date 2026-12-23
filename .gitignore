@@ -11,3 +11,6 @@ Thumbs.db
 
 # Built MCP bundles — a local build artifact (may carry a machine-specific launcher path); never commit
 *.mcpb
+
+# scripts/merge_duplicate_labels.py
+label-backup-*.json

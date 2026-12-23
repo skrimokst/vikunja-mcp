@@ -23,6 +23,8 @@ Vikunja from Claude.
   starting. Rules that must always apply belong in `INSTRUCTIONS`, since a skill loads on demand.
 - `tests/` — no live server needed. `test_client.py` (pure functions + `httpx.MockTransport`),
   `test_config.py` (env parsing), `test_server.py` (tool layer + `_fmt_task` shaping).
+- `scripts/merge_duplicate_labels.py` — one-off cleanup the operator runs. It deletes labels, so it stays
+  outside the server; without `--apply` it only reads.
 - `packaging/mcpb/` — the Claude Desktop / cowork **MCP bundle** manifest (`.mcpb`). Build it with
   Anthropic's official `@anthropic-ai/mcpb` CLI (`mcpb validate` + `mcpb pack`), never a hand-zipped
   archive — `pack` schema-checks the manifest first. The token rides a `sensitive` `user_config`
