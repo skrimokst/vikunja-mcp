@@ -46,6 +46,10 @@ def check_priority(priority: int | None) -> None:
         )
 
 
+def _label_key(title: str | None) -> str:
+    return str(title or "").strip().lower()
+
+
 def _comment_html(text: str) -> str:
     if not text.strip():
         raise VikunjaError("a comment needs some text; comments cannot be deleted here, so blanking one is refused too.")
@@ -166,12 +170,52 @@ class VikunjaClient:
                 status=e.status,
             ) from e
 
-    def get_project_tasks(self, project_id: int, include_done: bool = False) -> list[dict]:
-        """Every task of a project. Sorted by id, so that the order cannot shift between pages."""
+    def get_project_tasks(
+        self,
+        project_id: int,
+        include_done: bool = False,
+        *,
+        search: str | None = None,
+        labels: list[str] | None = None,
+        min_priority: int | None = None,
+        due_before: str | None = None,
+    ) -> list[dict]:
+        """Every task of a project that meets all the conditions given. Sorted by id, so that the
+        order cannot shift between pages."""
+        check_priority(min_priority)
+        if due_before and not _DATE_RE.match(due_before):
+            raise VikunjaError("due_before must be yyyy-MM-dd")
+        conditions = [] if include_done else ["done = false"]
+        if min_priority:
+            conditions.append(f"priority >= {min_priority}")
+        if due_before:
+            conditions.append(f"due_date < '{to_vk_date(due_before)}'")
         params = {"sort_by": "id", "order_by": "asc"}
-        if not include_done:
-            params["filter"] = "done = false"
-        return self._project_tasks(project_id, self._get_all, **params)
+        if conditions:
+            params["filter"] = " && ".join(conditions)
+        if search and search.strip():
+            params["s"] = search.strip()
+        tasks = self._project_tasks(project_id, self._get_all, **params)
+
+        # By name and on our side: Vikunja filters by label id, and several labels can share a name.
+        wanted = {_label_key(n) for n in labels or [] if n.strip()}
+        if not wanted:
+            return tasks
+        found = [t for t in tasks if wanted <= {_label_key(x.get("title")) for x in t.get("labels") or []}]
+        if not found:
+            self._check_labels_exist(wanted)
+        return found
+
+    def _check_labels_exist(self, wanted: set[str]) -> None:
+        """Tell a misspelt label from one that no task has."""
+        try:
+            unknown = wanted - {_label_key(x.get("title")) for x in self._get_all("/labels")}
+        except VikunjaError as e:
+            if e.status in (401, 403):  # listing tasks must not depend on the label permission
+                return
+            raise
+        if unknown:
+            raise VikunjaError(f"no such label: {', '.join(sorted(unknown))}. See list_labels for the names in use.")
 
     def get_task(self, task_id: int) -> dict:
         return self._request("GET", f"/tasks/{task_id}")

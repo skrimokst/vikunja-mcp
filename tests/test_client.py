@@ -430,3 +430,50 @@ def test_401_says_that_a_permission_may_be_missing():
     c = make_client(lambda req: httpx.Response(401, json={"message": "invalid token"}))
     with pytest.raises(VikunjaError, match="lacks the permission"):
         c.add_comment(42, "x")
+
+
+# --- list filters -----------------------------------------------------------
+def test_list_conditions_are_sent_to_vikunja():
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.params)
+        return paged(req, [])
+
+    c = make_client(handler)
+    c.get_project_tasks(7, search=" #12 ", min_priority=3, due_before="2027-03-01")
+    c.get_project_tasks(7, include_done=True)
+    assert seen[0]["filter"] == "done = false && priority >= 3 && due_date < '2027-03-01T00:00:00Z'"
+    assert seen[0]["s"] == "#12"
+    assert "filter" not in seen[1] and "s" not in seen[1]
+
+
+def test_due_before_takes_only_a_date():
+    c = make_client(lambda req: pytest.fail("no HTTP expected"))
+    with pytest.raises(VikunjaError, match="yyyy-MM-dd"):
+        c.get_project_tasks(7, due_before="2027-03-01' || done = true")
+
+
+def _labelled(req, *, label_status=200):
+    if req.url.path == "/api/v1/labels":
+        return paged(req, [{"id": 1, "title": "Bug"}, {"id": 4, "title": "idle"}]) if label_status == 200 else httpx.Response(label_status)
+    return paged(req, [
+        {"id": 1, "labels": [{"id": 1, "title": "Bug"}]},
+        {"id": 2, "labels": [{"id": 2, "title": "bug"}, {"id": 3, "title": "ui"}]},  # another label, same name
+        {"id": 3, "labels": None},
+    ])
+
+
+def test_label_filter_goes_by_name_and_needs_every_label():
+    c = make_client(_labelled)
+    assert [t["id"] for t in c.get_project_tasks(7, labels=["BUG"])] == [1, 2]
+    assert [t["id"] for t in c.get_project_tasks(7, labels=["bug", "ui"])] == [2]
+    assert c.get_project_tasks(7, labels=["idle"]) == []
+
+
+def test_unknown_label_is_an_error_not_an_empty_list():
+    with pytest.raises(VikunjaError, match="no such label: bgu"):
+        make_client(_labelled).get_project_tasks(7, labels=["bgu"])
+    # ...but a token that cannot read labels can still list tasks.
+    c = make_client(lambda req: _labelled(req, label_status=401))
+    assert c.get_project_tasks(7, labels=["bgu"]) == []

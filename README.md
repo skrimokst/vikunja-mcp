@@ -186,7 +186,7 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | Tool | Does |
 | --- | --- |
 | `check_connection(project_id?)` | readiness probe. With a project: verifies a task read. Without: lists the projects the token can see (see below) |
-| `list_tasks(project_id?, include_done=false)` | open tasks (or all), sorted open→priority→id |
+| `list_tasks(project_id?, include_done=false, search?, labels?, min_priority?, due_before?)` | open tasks (or all) that meet every condition, sorted open→priority→id. `search="#12"` finds UI number 12 |
 | `get_task(task_id)` | one task, including its description (returned as **markdown** — see below) |
 | `add_task(title, project_id?, description?, priority?, due?, labels?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing) |
 | `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?)` | change only the passed fields; `due=""`/`description=""` clear; `description_append` grows the description (see below) |

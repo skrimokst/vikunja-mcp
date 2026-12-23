@@ -216,8 +216,24 @@ def check_connection(project_id: int | None = None) -> dict:
 
 
 @mcp.tool(annotations=READ)
-def list_tasks(project_id: int | None = None, include_done: bool = False) -> list[dict]:
+def list_tasks(
+    project_id: int | None = None,
+    include_done: bool = False,
+    search: str | None = None,
+    labels: list[str] | None = None,
+    min_priority: int | None = None,
+    due_before: str | None = None,
+) -> list[dict]:
     """List tasks in a Vikunja project (open only unless include_done=true).
+
+    Narrow the list with any of these; a task must meet all of them:
+      - search: text in the title or description, ignoring case. It matches the exact phrase, so
+        prefer one distinctive word. "#12" finds the task with UI number 12 (e.g. HL-12); check
+        the `identifier` of what comes back.
+      - labels: label names, ignoring case. The task must have every one.
+      - min_priority: 1..5, that priority or higher.
+      - due_before: `yyyy-MM-dd`, due earlier than that day; today's date gives overdue tasks.
+        Tasks without a due date are left out.
 
     Uses VIKUNJA_PROJECT_ID/VIKUNJA_PROJECT when project_id is omitted. Sorted open-first,
     then priority (high first), then id. Returns the same fields as get_task EXCEPT
@@ -226,7 +242,14 @@ def list_tasks(project_id: int | None = None, include_done: bool = False) -> lis
     _require_ready(cfg)
     with _client(cfg) as c:
         pid = _resolve_project(c, project_id, cfg)
-        tasks = c.get_project_tasks(pid, include_done=include_done)
+        tasks = c.get_project_tasks(
+            pid,
+            include_done=include_done,
+            search=search,
+            labels=labels,
+            min_priority=min_priority,
+            due_before=due_before,
+        )
     if not include_done:
         tasks = [t for t in tasks if not t.get("done")]
     tasks.sort(key=lambda t: (bool(t.get("done")), -(t.get("priority") or 0), t.get("id") or 0))
@@ -243,8 +266,8 @@ def get_task(task_id: int) -> dict:
     for things markdown has no syntax for: keep them as they are when you write the text back.
 
     task_id is the `id` field, NOT the `index`/`identifier` shown in the UI. To act on a task the
-    user named by its UI number (e.g. "HL-12"), list the project and match on identifier/index first,
-    then pass that task's `id` here.
+    user named by its UI number (e.g. "HL-12"), call list_tasks with search="#12" (and include_done=true if
+    it may be done), match on identifier, then pass that task's `id` here.
 
     Fields that are READ-ONLY here — no tool writes them, so report them, do not promise to change
     them: `assignees` (usernames), `related_tasks`, `reminders`, `repeat_after`/`repeat_mode`,

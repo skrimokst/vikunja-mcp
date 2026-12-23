@@ -76,10 +76,14 @@ the starting view, then follow their direction on count, sorting and filters ("t
 ## Finding a task
 
 Users refer to tasks by the number the Vikunja UI shows, such as `HL-42`, which is a task's
-`identifier`. The tools take the global `id`, a **different number**. Find the task in `list_tasks`
-by `identifier` (with `include_done=true` to re-open one) and pass its `id`. If the user gives a bare
-number, match it to `index` in the project. Never pass a UI number as `task_id`: it changes some
-other task.
+`identifier`. The tools take the global `id`, a **different number**. Call `list_tasks` with
+`search="#42"` (and `include_done=true` if it may be done), check that the `identifier` matches, and
+pass its `id`. If the user gives a bare number, match it to `index` in the project. Never pass a UI
+number as `task_id`: it changes some other task.
+
+For anything else, let `list_tasks` narrow the list with `search`, `labels`, `min_priority` or
+`due_before` instead of reading the whole project. `search` matches an exact phrase, so use one
+distinctive word, and try another before saying that a task doesn't exist.
 
 ## Conventions
 
