@@ -345,6 +345,13 @@ class VikunjaClient:
         task["done"] = done
         return self._request("POST", f"/tasks/{task_id}", json=task)
 
+    # --- relations -----------------------------------------------------------
+    def add_relation(self, task_id: int, kind: str, other_task_id: int) -> dict:
+        """Relate two tasks and return the first. Vikunja adds the inverse to the other task."""
+        body = {"other_task_id": other_task_id, "relation_kind": kind}
+        self._request("PUT", f"/tasks/{task_id}/relations", json=body)
+        return self.get_task(task_id)
+
     # --- comments ------------------------------------------------------------
     def list_comments(self, task_id: int) -> list[dict]:
         """Every comment on a task, oldest first."""

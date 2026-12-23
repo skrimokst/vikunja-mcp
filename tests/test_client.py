@@ -513,3 +513,14 @@ def test_bad_label_removal_changes_nothing(kwargs, message):
     with pytest.raises(VikunjaError, match=message):
         _label_client(calls).update_task(42, **kwargs)
     assert all(m == "GET" for m, _ in calls)
+
+
+def test_add_relation_posts_the_kind_and_returns_the_task():
+    def handler(req):
+        if req.method == "GET":
+            return httpx.Response(200, json={"id": 42, "related_tasks": {"subtask": [{"id": 43}]}})
+        assert (req.method, req.url.path) == ("PUT", "/api/v1/tasks/42/relations")
+        assert body_of(req) == {"other_task_id": 43, "relation_kind": "subtask"}
+        return httpx.Response(201, json={})
+
+    assert make_client(handler).add_relation(42, "subtask", 43)["related_tasks"]["subtask"] == [{"id": 43}]

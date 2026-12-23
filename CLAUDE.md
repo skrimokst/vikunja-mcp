@@ -5,8 +5,8 @@ Guidance for Claude Code working in this repo.
 ## What this is
 
 `vikunja-mcp` — a local **stdio MCP server** (Python, `mcp` 2.x `MCPServer`) that exposes Vikunja
-task operations as typed tools: list / get / add / update / complete / reopen, plus
-`check_connection`. It also serves skills.
+task operations as typed tools: list / get / add / update / complete / reopen, labels,
+relations and comments, plus `check_connection`. It also serves skills.
 **Write-only — there is no delete tool, by design.** This server is the only supported way to reach
 Vikunja from Claude.
 

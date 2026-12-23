@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 from importlib.metadata import version
 from pathlib import Path
+from typing import Literal
 
 import truststore
 from mcp.extensions.skills.server import Skills
@@ -20,8 +21,8 @@ from .client import VikunjaClient, VikunjaError
 from .config import TOKEN_SETUP_HELP, Config, config_issues, load_config
 from .markup import from_vk_html
 
-INSTRUCTIONS = """Manage tasks in a Vikunja instance: list, get, add, update, complete, reopen, comment.
-Write-only — there is NO delete tool, by design. Configuration comes from the environment
+INSTRUCTIONS = """Manage tasks in a Vikunja instance: list, get, add, update, complete, reopen, comment,
+relate. Write-only — there is NO delete tool, by design. Configuration comes from the environment
 (VIKUNJA_URL, VIKUNJA_API_TOKEN, and OPTIONALLY a default project via VIKUNJA_PROJECT_ID or
 VIKUNJA_PROJECT). If a tool reports the token is missing, the operator must supply it, then relaunch.
 In Claude Desktop it goes in this extension's settings. In Claude Code it goes in the shell they
@@ -270,13 +271,13 @@ def get_task(task_id: int) -> dict:
     it may be done), match on identifier, then pass that task's `id` here.
 
     Fields that are READ-ONLY here — no tool writes them, so report them, do not promise to change
-    them: `assignees` (usernames), `related_tasks`, `reminders`, `repeat_after`/`repeat_mode`,
+    them: `assignees` (usernames), `reminders`, `repeat_after`/`repeat_mode`,
     `done_at`, `start_date`/`end_date`, `created`/`updated`, `project_id`.
 
     `project_id` says which project the task is in — useful because this tool takes no project, so
     it is otherwise unknowable from a task id alone. `related_tasks` maps a relation kind
     ("subtask", "parenttask", "related", ...) to task REFERENCES; use each `id` with get_task to
-    read one, since their `identifier` is usually empty. A `reminder` with `relative_to` set fires
+    read one, since their `identifier` is usually empty. add_relation adds to it. A `reminder` with `relative_to` set fires
     relative to that field (`relative_period` seconds, negative = before) and its `reminder` may be
     "" until Vikunja resolves it; an absolute reminder has `reminder` set and `relative_to` "".
     `repeat_after` is seconds (0 = does not repeat). Empty string means unset for every date."""
@@ -404,6 +405,30 @@ def reopen_task(task_id: int) -> dict:
     _require_ready(cfg)
     with _client(cfg) as c:
         return _fmt_task(c.set_done(task_id, False))
+
+
+# Vikunja also has copiedfrom/copiedto, which its own duplicate function sets.
+RelationKind = Literal[
+    "subtask", "parenttask", "blocking", "blocked", "precedes", "follows", "duplicateof", "duplicates", "related"
+]
+
+
+@mcp.tool(annotations=CHANGE)
+def add_relation(task_id: int, kind: RelationKind, other_task_id: int) -> dict:
+    """Relate two existing tasks. Returns the task `task_id`, with its related_tasks.
+
+    Mind the direction:
+      - subtask: the OTHER task becomes a subtask of task_id. parenttask: the other is its parent.
+      - blocking: task_id blocks the other. blocked: task_id is blocked by the other.
+      - precedes / follows: task_id comes before / after the other.
+      - duplicateof: task_id is a duplicate of the other. duplicates: the other way round.
+      - related: no direction.
+    Vikunja adds the inverse to the other task itself, so make one call per pair. Both ids are global
+    `id`s, not UI numbers. No tool removes a relation, so make sure of the direction first."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        return _fmt_task(c.add_relation(task_id, kind, other_task_id))
 
 
 def _fmt_comment(x: dict) -> dict:

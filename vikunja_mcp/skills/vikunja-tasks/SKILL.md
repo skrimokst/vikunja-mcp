@@ -12,7 +12,7 @@ description: >
 # Vikunja task management
 
 Use this server's tools: `check_connection`, `list_tasks`, `get_task`, `add_task`, `update_task`,
-`complete_task`, `reopen_task`, `list_labels`, `list_comments`, `add_comment`, `edit_comment`. They are **write-only: there is no delete, by design**. If the user
+`complete_task`, `reopen_task`, `list_labels`, `add_relation`, `list_comments`, `add_comment`, `edit_comment`. They are **write-only: there is no delete, by design**. If the user
 wants a task deleted, say so and point them to the Vikunja UI.
 
 ## Startup: run this once per conversation, before anything else
@@ -102,6 +102,9 @@ distinctive word, and try another before saying that a task doesn't exist.
   the work. `get_task` leaves them out: before working on a task, read `list_comments` too. Comment
   when something is worth knowing later, not for every step. `edit_comment` is for correcting one,
   and works only on comments from the server's own account.
+- **Relations** (`add_relation`) link existing tasks. With `subtask`, the *other* task becomes the
+  subtask; with `blocking`, the first task blocks the other. There is no tool to remove one, so if
+  the direction isn't clear from the request, ask.
 - **Updates** change only the fields you pass.
 - Never put passwords, tokens or keys in a task.
 

@@ -341,7 +341,16 @@ def test_tools_say_whether_they_read_change_or_overwrite():
         "complete_task": (False, False),
         "reopen_task": (False, False),
         "list_labels": (True, None),
+        "add_relation": (False, False),
         "list_comments": (True, None),
         "add_comment": (False, False),
         "edit_comment": (False, True),
     }
+
+
+def test_unknown_relation_kind_is_refused_with_the_valid_ones(env):
+    args = {"task_id": 1, "kind": "child", "other_task_id": 2}
+    result = _over_mcp(lambda c: c.call_tool("add_relation", args))
+
+    assert result.is_error
+    assert "parenttask" in result.content[0].text
