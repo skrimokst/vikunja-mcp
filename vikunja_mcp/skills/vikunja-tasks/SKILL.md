@@ -63,7 +63,8 @@ Call `check_connection`, with the `project_id` if you have one.
 - **`ready: true`**: continue. This proves reading only; writing is first tested by a real write.
 - **Token missing or expired**: you can't fix this. Tell the user where to set it, then stop and
   wait. Never ask them to paste the token into the chat.
-  - **Claude Desktop**: in the Vikunja extension's settings (Settings > Extensions), then restart the
+  - **Claude Desktop**: in the Vikunja extension's settings (Settings > Desktop app > Extensions >
+    Manage, or Settings > Extensions), then restart the
     app. Desktop keeps it in the system's secret store, such as Windows Credential Manager or macOS
     Keychain.
   - **Claude Code**: in the `VIKUNJA_API_TOKEN` environment variable, in the shell that launches

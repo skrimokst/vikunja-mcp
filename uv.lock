@@ -1161,7 +1161,7 @@ wheels = [
 
 [[package]]
 name = "vikunja-mcp"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

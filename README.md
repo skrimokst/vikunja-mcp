@@ -174,7 +174,7 @@ Claude **Desktop** (and **cowork** in *local* mode, which shares Desktop's confi
 
 - Build the `.mcpb` with Anthropic's official **[`@anthropic-ai/mcpb`](https://www.npmjs.com/package/@anthropic-ai/mcpb)**
   CLI (`mcpb validate` + `mcpb pack`), so the manifest is schema-checked — not a hand-zipped archive.
-- Drag it onto **Settings → Extensions**. It prompts for the URL and token at install; the token
+- Drag it onto **Settings → Desktop app → Extensions → Manage** (**Settings → Extensions** in some versions). It prompts for the URL and token at install; the token
   field is `sensitive`, so Desktop keeps it in the **OS keychain** and injects it at launch. This is
   the one place the token model differs from the CLI — Desktop has no launching shell to inherit it
   from — and it still never touches a config file.

@@ -56,7 +56,7 @@ def load_config() -> Config:
 # Prompt for the token rather than typing it inline, so it stays out of shell history.
 TOKEN_SETUP_HELP = (
     "VIKUNJA_API_TOKEN is not set in this environment.\n"
-    "Claude Desktop: enter the token in this extension's settings (Settings > Extensions), then "
+    "Claude Desktop: enter the token in this extension's settings (Settings > Desktop app > Extensions > Manage, or Settings > Extensions), then "
     "restart Desktop; the commands below do not apply there.\n"
     "Claude Code: set it in the shell you launch "
     "Claude from, then relaunch. It is never stored in config. Prompt for it rather than "

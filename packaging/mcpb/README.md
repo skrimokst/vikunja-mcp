@@ -34,9 +34,19 @@ schema the CLI ships before archiving, so a bad manifest fails loudly instead of
 
 ## Install
 
-Drag the resulting `.mcpb` onto **Claude Desktop → Settings → Extensions** (or *Advanced → Install
+In Claude Desktop, open **Settings → Desktop app** and select **Manage** next to **Extensions** (some versions
+have **Settings → Extensions** instead). Drag the `.mcpb` onto that page (or *Advanced → Install
 from file*; unsigned personal bundles are allowed). Enter the URL and token when prompted, then
 enable it. **cowork** picks it up in **local** mode, since it shares Desktop's config.
+
+**If nothing happens on Windows:** some Desktop versions ignore the drop, or attach the file to the chat, and
+double-clicking a `.mcpb` does not open Desktop. Update Desktop first. If it still fails, open the file
+with Desktop's own program, which is reported to bring up the install dialog:
+
+```powershell
+$app = (Get-AppxPackage *Claude*).InstallLocation
+& "$app\app\claude.exe" (Resolve-Path .\vikunja-mcp.mcpb).Path
+```
 
 The server also ships a skill; see [Skills](../../README.md#skills) for getting it into Desktop.
 
