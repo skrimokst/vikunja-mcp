@@ -225,11 +225,11 @@ class VikunjaClient:
             raise VikunjaError(f"no such label: {', '.join(sorted(unknown))}. See list_labels for the names in use.")
 
     def get_next_tasks(self, project_id: int, today: date) -> list[dict]:
-        """Open tasks that are in progress, overdue on ``today`` or urgent."""
+        """Open tasks that have progress (100% included), are overdue on ``today`` or are urgent."""
         return self._open_tasks(
             project_id,
             f"(priority >= 4 || due_date < '{to_vk_date(today.isoformat())}'"
-            " || (percent_done > 0 && percent_done < 1))",
+            " || percent_done > 0)",
         )
 
     def get_assigned_tasks(self, project_id: int, username: str) -> list[dict]:
@@ -356,7 +356,8 @@ class VikunjaClient:
         if priority is not None:
             task["priority"] = priority
         if progress is not None:
-            task["percent_done"] = progress // 10 / 10  # Vikunja's own steps, rounded down
+            # Vikunja's own steps, rounded down; but anything started shows as started.
+            task["percent_done"] = max(progress // 10, 1 if progress else 0) / 10
         if due is not _UNSET:
             task["due_date"] = to_vk_date(due)  # "" -> None -> clears
         result = self._request("POST", f"/tasks/{task_id}", json=task)

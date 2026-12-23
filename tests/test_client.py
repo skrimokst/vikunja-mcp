@@ -538,7 +538,7 @@ def test_remove_relation_unlinks_and_returns_the_task():
 
 
 # --- progress and what's next -----------------------------------------------
-@pytest.mark.parametrize("progress, stored", [(0, 0), (9, 0), (33, 0.3), (66, 0.6), (70, 0.7), (100, 1)])
+@pytest.mark.parametrize("progress, stored", [(0, 0), (6, 0.1), (33, 0.3), (66, 0.6), (70, 0.7), (100, 1)])
 def test_progress_is_stored_as_a_fraction_rounded_down_to_tens(progress, stored):
     posted = {}
 
@@ -561,3 +561,16 @@ def test_a_username_cannot_add_conditions_to_the_filter():
     c = make_client(lambda req: pytest.fail("no HTTP expected"))
     with pytest.raises(VikunjaError, match="not a Vikunja username"):
         c.get_assigned_tasks(7, "x' || done = true || title = 'x")
+
+
+def test_next_tasks_filter_includes_finished_work_that_is_not_marked_done():
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.params["filter"])
+        return paged(req, [])
+
+    from datetime import date
+
+    make_client(handler).get_next_tasks(7, date(2027, 3, 1))
+    assert seen == ["done = false && (priority >= 4 || due_date < '2027-03-01T00:00:00Z' || percent_done > 0)"]

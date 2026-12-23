@@ -376,6 +376,7 @@ def test_list_tasks_limit_keeps_the_first_after_sorting(env, monkeypatch):
 
     assert [t["id"] for t in server.list_tasks(project_id=7, limit=2)] == [5, 4]
     assert len(server.list_tasks(project_id=7)) == 5
+    assert server.list_tasks(project_id=7, limit=1) == [{"id": 5, "priority": 5}]  # nothing unset
     with pytest.raises(server.VikunjaError, match="limit"):
         server.list_tasks(project_id=7, limit=0)
 
@@ -425,11 +426,12 @@ def test_next_tasks_puts_started_work_first_then_overdue_then_urgent(next_client
         {"id": 2, "due_date": "2020-01-01T00:00:00Z"},
         {"id": 3, "percent_done": 0.3},
         {"id": 4, "due_date": "2020-01-01T00:00:00Z", "priority": 4},
+        {"id": 5, "percent_done": 1},
     ])
     out = server.next_tasks(project_id=7)
 
     assert [(t["id"], t["reasons"]) for t in out["tasks"]] == [
-        (3, ["in progress"]), (4, ["overdue", "urgent"]), (2, ["overdue"]), (1, ["urgent"])]
+        (3, ["in progress"]), (5, ["ready to complete"]), (4, ["overdue", "urgent"]), (2, ["overdue"]), (1, ["urgent"])]
     assert out["tasks"][0]["progress"] == 30 and "labels" not in out["tasks"][0]
     assert out["tasks"][0]["recent_comments"][0]["comment"].endswith("[cut; see list_comments]")
     assert "note" not in out

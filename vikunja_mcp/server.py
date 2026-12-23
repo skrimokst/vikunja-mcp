@@ -110,6 +110,11 @@ def _fmt_date(value: object, *, date_only: bool = False) -> str:
     return s[:10] if date_only else s
 
 
+def _drop_empty(task: dict) -> dict:
+    """Leave out unset fields. In a list they are most of the text, and they say nothing."""
+    return {k: v for k, v in task.items() if v not in ("", 0, None, False, [], {})}
+
+
 def _progress(t: dict) -> int:
     """Percent done. Vikunja stores a fraction, but accepts anything, so cap what others wrote."""
     return min(100, round((t.get("percent_done") or 0) * 100))
@@ -260,7 +265,7 @@ def list_tasks(
 
     Uses VIKUNJA_PROJECT_ID/VIKUNJA_PROJECT when project_id is omitted. Sorted open-first,
     then priority (high first), then id. Returns the same fields as get_task EXCEPT
-    `description` — list a project to find tasks, then get_task the one you want to read."""
+    `description`, and leaves out any field that is unset, 0 or false (no `done` means open) — list a project to find tasks, then get_task the one you want to read."""
     if limit is not None and limit < 1:
         raise VikunjaError("limit must be 1 or more")
     cfg = load_config()
@@ -278,7 +283,7 @@ def list_tasks(
     if not include_done:
         tasks = [t for t in tasks if not t.get("done")]
     tasks.sort(key=lambda t: (bool(t.get("done")), -(t.get("priority") or 0), t.get("id") or 0))
-    return [_fmt_task(t) for t in tasks[:limit]]
+    return [_drop_empty(_fmt_task(t)) for t in tasks[:limit]]
 
 
 NEXT_LIMIT = 7
@@ -287,8 +292,8 @@ COMMENT_CHARS = 500
 
 def _next_reasons(t: dict, today: date) -> list[str]:
     reasons = []
-    if 0 < _progress(t) < 100:
-        reasons.append("in progress")
+    if _progress(t):
+        reasons.append("in progress" if _progress(t) < 100 else "ready to complete")
     due = _fmt_date(t.get("due_date"))
     if due and datetime.fromisoformat(due) < datetime.combine(today, time(), timezone.utc):
         reasons.append("overdue")
@@ -299,7 +304,7 @@ def _next_reasons(t: dict, today: date) -> list[str]:
 
 def _next_rank(t: dict, today: date) -> tuple:
     reasons = _next_reasons(t, today)
-    order = [r not in reasons for r in ("in progress", "overdue", "urgent")]
+    order = [r not in reasons for r in ("in progress", "ready to complete", "overdue", "urgent")]
     return (*order, -(t.get("priority") or 0), _fmt_date(t.get("due_date")) or "9999", t.get("id") or 0)
 
 
@@ -315,8 +320,8 @@ def next_tasks(project_id: int | None = None, username: str | None = None) -> di
     """What to work on next in a project. Start here when the user asks for tasks without being more
     specific ("what's next", "list open tasks").
 
-    Finds open tasks that are in progress (progress above 0 and below 100), overdue, or urgent
-    (priority 4 or 5), in that order. If there are none, it finds the open tasks assigned to the user:
+    Finds open tasks that are in progress, ready to complete (progress 100 but not marked done), overdue,
+    or urgent (priority 4 or 5), in that order. If there are none, it finds the open tasks assigned to the user:
     `username`, or VIKUNJA_USERNAME from the configuration. If neither is known, `note` says so.
 
     Returns {total, tasks, note?}. `tasks` holds the first 7, without empty fields, each with `reasons`
@@ -335,17 +340,17 @@ def next_tasks(project_id: int | None = None, username: str | None = None) -> di
             if who:
                 found = c.get_assigned_tasks(pid, who)
                 reasons = {t["id"]: [f"assigned to {who}"] for t in found}
-                out["note"] = f"Nothing is in progress, overdue or urgent. These are the open tasks assigned to {who}."
+                out["note"] = f"Nothing is started, overdue or urgent. These are the open tasks assigned to {who}."
             else:
                 out["note"] = (
-                    "Nothing is in progress, overdue or urgent. To see the tasks assigned to the user, ask for "
+                    "Nothing is started, overdue or urgent. To see the tasks assigned to the user, ask for "
                     "their Vikunja username and call this again with username set. To be asked only once, they "
                     "can set VIKUNJA_USERNAME (in Claude Desktop: this extension's settings)."
                 )
         found.sort(key=lambda t: _next_rank(t, today))
         tasks = []
         for t in found[:NEXT_LIMIT]:
-            item = {k: v for k, v in _fmt_task(t).items() if v not in ("", 0, None, False, [], {})}
+            item = _drop_empty(_fmt_task(t))
             item["reasons"] = reasons[t["id"]]
             try:
                 item["recent_comments"] = [_short_comment(x) for x in c.latest_comments(t["id"], 2)]
@@ -448,7 +453,8 @@ def update_task(
     HTML tags in it as they are. This replaces the WHOLE description and Vikunja keeps no old copy.
     Tick a checklist item by changing its "- [ ]" to "- [x]". Descriptions are markdown both ways.
 
-    `progress` is the percent done, 0..100, rounded down to a multiple of 10. Work it out from the
+    `progress` is the percent done, 0..100, rounded down to a multiple of 10, but
+    at least 10 once anything is done. Work it out from the
     separate items in the task (checkboxes, bullets, paragraphs, whatever counts as one piece of
     work): 1 of 3 done is 33, stored as 30. 100 does not complete the task. Report what happened with
     add_comment, not in the description.
