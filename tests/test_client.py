@@ -13,6 +13,7 @@ import pytest
 from vikunja_mcp.client import (
     VikunjaClient,
     VikunjaError,
+    _pick_view,
     check_priority,
     to_vk_date,
 )
@@ -383,3 +384,34 @@ def test_projects_beyond_the_first_page_are_found():
     c = make_client(lambda req: paged(req, [{"id": i, "title": f"p{i}"} for i in range(1, 121)]))
     assert len(c.list_projects()) == 120
     assert c.resolve_project_id("P110") == 110
+
+
+# --- choosing a view --------------------------------------------------------
+
+
+OPEN_LIST = {"id": 1, "view_kind": "list", "filter": {"filter": "done = false"}}
+GANTT = {"id": 2, "view_kind": "gantt", "filter": None}
+TABLE = {"id": 3, "view_kind": "table", "filter": {"filter": ""}}
+KANBAN = {"id": 4, "view_kind": "kanban", "filter": None}
+URGENT = {"id": 5, "view_kind": "table", "filter": {"filter": "priority >= 4"}}
+
+
+@pytest.mark.parametrize(
+    "views, include_done, expected",
+    [
+        ([OPEN_LIST, GANTT, TABLE, KANBAN], False, 1),
+        ([OPEN_LIST, GANTT, TABLE, KANBAN], True, 2),
+        ([OPEN_LIST, KANBAN, GANTT], True, 2),  # no table view: used to fall back to the open-only list
+        ([URGENT, KANBAN, TABLE], False, 3),
+        ([{"id": 6, "view_kind": "list", "filter": "done = false"}, TABLE], True, 3),
+        ([{"id": 7, "view_kind": "list"}], True, 7),
+    ],
+)
+def test_pick_view_never_uses_one_that_hides_tasks(views, include_done, expected):
+    assert _pick_view(views, 7, include_done) == expected
+
+
+@pytest.mark.parametrize("views, include_done", [([OPEN_LIST, KANBAN], True), ([URGENT, KANBAN], False), ([], False)])
+def test_pick_view_fails_loudly_when_every_view_hides_tasks(views, include_done):
+    with pytest.raises(VikunjaError, match="without a filter"):
+        _pick_view(views, 7, include_done)

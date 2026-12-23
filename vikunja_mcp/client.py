@@ -39,6 +39,35 @@ def to_vk_date(d: str | None) -> str | None:
     return d
 
 
+def _pick_view(views: list[dict], project_id: int, include_done: bool) -> int:
+    """Choose a view that shows every task asked for.
+
+    A view's own filter always applies and cannot be switched off, so a filtered view would leave
+    tasks out without a word. Vikunja's default List view has the filter ``done = false``, which is
+    just right for open tasks. Kanban views return columns, not tasks."""
+
+    def rank(view: dict) -> int | None:
+        spec = view.get("filter") or {}
+        if isinstance(spec, str):  # older Vikunja versions
+            spec = {"filter": spec}
+        query = re.sub(r"\s", "", str(spec.get("filter") or ""))
+        if view.get("view_kind") == "kanban" or spec.get("s") or query not in ("", "done=false"):
+            return None
+        if query:
+            return None if include_done else 0
+        # Unfiltered. If the server reports no filters at all, List is the one that may hide done tasks.
+        return 2 if (view.get("view_kind") == "list") == include_done else 1
+
+    usable = [(r, i) for i, v in enumerate(views) if (r := rank(v)) is not None]
+    if not usable:
+        raise VikunjaError(
+            f"project {project_id} has no view that shows all its {'' if include_done else 'open '}tasks: every "
+            "list, table and gantt view has a filter, so the result would silently miss some. Ask the user to "
+            "add a Table view without a filter to that project in Vikunja."
+        )
+    return int(views[min(usable)[1]]["id"])
+
+
 def check_priority(priority: int | None) -> None:
     if priority is not None and not (0 <= priority <= 5):
         raise VikunjaError(
@@ -144,42 +173,11 @@ class VikunjaClient:
 
     # --- tasks: read ---------------------------------------------------------
     def get_project_tasks(self, project_id: int, include_done: bool = False) -> list[dict]:
-        """Stable, fully-paginated fetch via the project's VIEW endpoint (the legacy
-        /projects/{id}/tasks is unreliable in Vikunja 2.x). The List view carries a
-        server-side done=false filter, so include_done uses the (unfiltered) Table view."""
+        """Every task of a project, via one of its VIEW endpoints (the legacy /projects/{id}/tasks
+        is unreliable in Vikunja 2.x). Without include_done, done tasks may or may not be included."""
         views = self._request("GET", f"/projects/{project_id}/views") or []
-        want = "table" if include_done else "list"
-        view_id = next((v.get("id") for v in views if str(v.get("view_kind")) == want), None)
-        if view_id is None and views:
-            view_id = views[0].get("id")
-        if view_id is None:
-            return []
-
-        all_tasks: list[dict] = []
-        page = 1
-        while True:
-            batch = self._request(
-                "GET",
-                f"/projects/{project_id}/views/{view_id}/tasks",
-                params={"page": page, "per_page": 50},
-            )
-            batch = [t for t in (batch or []) if t]
-            if not batch:
-                break
-            all_tasks.extend(batch)
-            if len(batch) < 50:
-                break
-            page += 1
-
-        seen: set = set()
-        deduped: list[dict] = []
-        for t in all_tasks:
-            tid = t.get("id")
-            if tid in seen:
-                continue
-            seen.add(tid)
-            deduped.append(t)
-        return deduped
+        view_id = _pick_view(views, project_id, include_done)
+        return self._get_all(f"/projects/{project_id}/views/{view_id}/tasks")
 
     def get_task(self, task_id: int) -> dict:
         return self._request("GET", f"/tasks/{task_id}")
