@@ -2,8 +2,7 @@
 
 Write-only by design: no delete. The quirks this handles, each forced by Vikunja's API:
 view-based paginated fetch, label create-then-attach, read-modify-write updates, date
-coercion, and description conversion (markdown->HTML on the way in, HTML->markdown on the
-way out) so callers see markdown in both directions even though Vikunja stores HTML.
+coercion, and converting descriptions to the HTML Vikunja stores (see ``markup.py``).
 """
 
 from __future__ import annotations
@@ -12,9 +11,9 @@ import re
 from typing import Any
 
 import httpx
-import markdown as _markdown
-from markdownify import markdownify as _to_markdown
 from mcp.server.mcpserver.exceptions import ToolError
+
+from .markup import to_vk_html
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _UNSET: Any = object()  # sentinel: "argument not provided" vs. an explicit "" (which clears)
@@ -38,27 +37,6 @@ def to_vk_date(d: str | None) -> str | None:
     if _DATE_RE.match(d):
         return f"{d}T00:00:00Z"
     return d
-
-
-def to_vk_html(md: str | None) -> str:
-    """Markdown -> HTML for Vikunja's WYSIWYG description field (empty stays empty)."""
-    if not md:
-        return ""
-    return _markdown.markdown(md, extensions=["fenced_code", "tables"])
-
-
-def from_vk_html(html: str | None) -> str:
-    """HTML (how Vikunja stores a description) -> markdown, for reads (empty stays empty).
-
-    The inverse of ``to_vk_html`` so callers read markdown and write markdown, even though the
-    stored format is the HTML Vikunja's WYSIWYG editor produces. ATX headings ("# h") to match
-    what ``to_vk_html`` emits. This is a display convenience only — nothing round-trips the result
-    back to storage unconverted, so lossy edges (a table, an editor checkbox) cost nothing beyond a
-    slightly rougher markdown rendering. ``update_task`` never re-reads through this: its
-    read-modify-write works on the raw stored HTML (see ``update_task``)."""
-    if not html:
-        return ""
-    return _to_markdown(html, heading_style="ATX").strip()
 
 
 def check_priority(priority: int | None) -> None:

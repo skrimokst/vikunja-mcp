@@ -15,8 +15,9 @@ import truststore
 from mcp.extensions.skills.server import Skills
 from mcp.server.mcpserver import MCPServer
 
-from .client import VikunjaClient, VikunjaError, from_vk_html
+from .client import VikunjaClient, VikunjaError
 from .config import TOKEN_SETUP_HELP, Config, config_issues, load_config
+from .markup import from_vk_html
 
 INSTRUCTIONS = """Manage tasks in a Vikunja instance: list, get, add, update, complete, reopen.
 Write-only — there is NO delete tool, by design. Configuration comes from the environment
@@ -41,10 +42,10 @@ it as task_id, but keep it out of your prose. Fall back to the id only if identi
 
 Descriptions are markdown in BOTH directions. You write markdown (add_task/update_task convert it to
 the HTML Vikunja stores) and you read markdown (get_task converts the stored HTML back). So do NOT
-hand-write HTML tags into a description, and do NOT expect tags out of get_task — just read and write
-markdown. Passing a description straight back from get_task into update_task is safe. The conversion
-back is a rendering convenience, so exotic editor markup (a table, a checkbox) may come out as
-slightly rough markdown — describe what it says, do not treat rough markdown as an error."""
+hand-write HTML tags into a description. Checklists are "- [ ] open" and "- [x] done" both ways. A
+few things markdown cannot express (a user mention, underline, a resized image) read as HTML tags:
+keep those exactly as they are when you rewrite a description, or they are lost. Tables with merged
+cells or lists inside a cell do not survive a rewrite, so use description_append on those."""
 
 mcp = MCPServer(
     "vikunja",
@@ -230,8 +231,8 @@ def get_task(task_id: int) -> dict:
 
     `description` comes back as **markdown**: Vikunja stores it as HTML (its editor is WYSIWYG) and
     this converts it back for you, so writes and reads are both markdown. To edit it, send markdown
-    to update_task; sending this description straight back is safe. The back-conversion is a
-    rendering convenience — unusual editor markup (tables, checkboxes) may read as rough markdown.
+    to update_task. Checklists read as "- [ ]" / "- [x]". Tags such as <mention-user> or <u> stand
+    for things markdown has no syntax for: keep them as they are when you write the text back.
 
     task_id is the `id` field, NOT the `index`/`identifier` shown in the UI. To act on a task the
     user named by its UI number (e.g. "HL-12"), list the project and match on identifier/index first,
@@ -308,9 +309,10 @@ def update_task(
     """Update a task; only the fields you pass change (read-modify-write). Pass due="" to clear
     the due date, description="" to clear the description. Returns the updated task.
 
-    Pass `description` as **markdown** — it is converted to the HTML Vikunja stores. Handing back
-    the markdown that get_task returned is safe (it just converts to HTML again), so you can read a
-    description, tweak it, and write it back. Descriptions are markdown in both directions.
+    Pass `description` as **markdown** — it is converted to the HTML Vikunja stores. To
+    edit a description, start from what get_task returned, change only what you mean to, and keep any
+    HTML tags in it as they are. This replaces the WHOLE description and Vikunja keeps no old copy.
+    Tick a checklist item by changing its "- [ ]" to "- [x]". Descriptions are markdown both ways.
 
     `description_append` adds markdown to the END of the description instead of replacing it, and
     is how you write a description too long to fit in one tool call: send the first part via

@@ -14,8 +14,9 @@ Vikunja from Claude.
 
 - `vikunja_mcp/config.py` — environment parsing; the API token is read from the process env only.
 - `vikunja_mcp/client.py` — `VikunjaClient`: the REST logic (view-based paginated fetch, label
-  create-then-attach, read-modify-write updates, date coercion, and description conversion —
-  `to_vk_html` markdown→HTML on the way in, `from_vk_html` HTML→markdown on the way out).
+  create-then-attach, read-modify-write updates, date coercion).
+- `vikunja_mcp/markup.py` — description conversion: `to_vk_html` markdown→HTML on the way in,
+  `from_vk_html` HTML→markdown on the way out.
 - `vikunja_mcp/server.py` — `MCPServer` instance, the `@mcp.tool` definitions, `main()`.
 - `vikunja_mcp/skills/<name>/SKILL.md` — skills served over MCP (SEP-2640) by the SDK's `Skills`
   extension. `name` in the frontmatter must match the folder; an invalid skill stops the server from
@@ -65,10 +66,11 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   WYSIWYG editor produces — that is the storage format — but the tools present markdown at the
   boundary in both directions: `to_vk_html` converts markdown→HTML on writes, `from_vk_html`
   converts the stored HTML→markdown on reads (`get_task`). The docstrings must keep saying "markdown
-  both ways". The back-conversion is a display convenience, so it may render exotic editor markup
-  (tables, checkboxes) as rough markdown — that is expected, not a bug. Keep `update_task`'s
-  read-modify-write on the **raw stored HTML** (it concatenates/replaces HTML directly and never
-  re-reads through `from_vk_html`), so appends stay exact regardless of read-side conversion.
+  both ways". **Whatever reading drops, the next write deletes**, so anything the editor can produce
+  must survive `to_vk_html(from_vk_html(x))`: add a case to `tests/test_markup.py` for new markup.
+  Checklists use the editor's own `data-checked` markup. The known gap is tables with merged cells or
+  lists in a cell. Keep `update_task`'s append on the **raw stored HTML** (never re-read through
+  `from_vk_html`), so appends stay exact regardless of read-side conversion.
 - **Write-only**: never add a delete tool.
 - **Claude Code and Claude Desktop both count**: skills, `INSTRUCTIONS` and error text must work in
   each. Desktop has no launching shell and no repo settings, so say which app a step is for.

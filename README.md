@@ -14,7 +14,7 @@ Installation is a couple of `uv` commands — no OS installer, no background ser
 launches the server on demand). You need three things:
 
 1. **[uv](https://docs.astral.sh/uv/)** — the only hard dependency. It provisions a matching Python
-   (`requires-python >=3.11`) and installs the deps (`mcp` 2.x, `httpx`, `truststore`, `markdown`)
+   (`requires-python >=3.11`) and installs the deps (`mcp` 2.x, `httpx`, `truststore`, `markdown-it-py`)
    itself, so a system Python/pip is optional. Install it once:
    ```powershell
    winget install astral-sh.uv          # Windows  (or:  irm https://astral.sh/uv/install.ps1 | iex)
@@ -224,11 +224,12 @@ task linking to it.
 **Descriptions: markdown both ways.** Vikunja's description field stores the HTML its WYSIWYG editor
 produces — HTML *is* the storage format — but the tools present markdown at both ends.
 `add_task`/`update_task` take markdown and convert it to HTML on the way in; `get_task` converts the
-stored HTML back to markdown on the way out. So you read and write the same format. Feeding a
-description from `get_task` straight into `update_task` is safe (it just converts back to HTML). The
-read-side conversion is a rendering convenience, so unusual editor markup (tables, checkboxes) can
-come back as slightly rough markdown — expected, not a failure. Note `description_append` still
-concatenates on the **stored HTML** internally, so it stays exact no matter how reads render.
+stored HTML back to markdown on the way out. So you read and write the same format, and
+an agent can read a description, edit it and write it back. Checklists are `- [ ]` / `- [x]` both
+ways and become real, tickable checklists in Vikunja. What markdown has no syntax for (user mentions,
+underline, highlight, resized images) reads as an HTML tag and survives if left alone. The known gap
+is tables with merged cells or lists inside a cell: extend those descriptions with
+`description_append`, which adds to the **stored HTML** and never touches what is there.
 
 **Long descriptions: `description_append`.** Neither this server nor Vikunja limits description
 length in practice (~1MB round-trips fine). The real ceiling is the *calling agent's* output budget

@@ -14,10 +14,9 @@ from vikunja_mcp.client import (
     VikunjaClient,
     VikunjaError,
     check_priority,
-    from_vk_html,
     to_vk_date,
-    to_vk_html,
 )
+from vikunja_mcp.markup import from_vk_html, to_vk_html
 
 
 # --- pure helpers -----------------------------------------------------------

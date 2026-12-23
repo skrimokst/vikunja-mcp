@@ -91,6 +91,8 @@ other task.
   UI.
 - **Descriptions** are markdown both ways. `list_tasks` leaves them out, so use `get_task` to read
   one. To add to one, use `description_append`; `description` replaces all of it.
+  Checklists are `- [ ]` and `- [x]`. If a description contains HTML tags, such as a mention, keep
+  them as they are when rewriting it.
 - **Updates** change only the fields you pass.
 - Never put passwords, tokens or keys in a task.
 
