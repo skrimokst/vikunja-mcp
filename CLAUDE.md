@@ -80,7 +80,7 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
 - **Project 11 is the test project**: live checks may create and change anything there.
 - **Only when asked**: nothing calls Vikunja on its own initiative, but a task the user asked to work on is
   kept up to date without asking (progress, comments). Completing needs the user's word or a project rule.
-- **Nothing personal in the repo**: no names of the operator's other repos, projects, hosts, labels or paths,
+- **Nothing personal in the repo**: it is mirrored to GitHub as a public project, so every push publishes. No names of the operator's other repos, projects, hosts, labels or paths,
   in files or commit messages. Use made-up examples (`PROJ-42`, `vikunja.example.com`).
 - **Write-only**: never add a delete tool. The only approved `DELETE` calls unlink: a label from a task
   (`update_task`'s `remove_labels`) and two tasks from each other (`remove_relation`).
