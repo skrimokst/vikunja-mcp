@@ -76,7 +76,7 @@ class VikunjaClient:
         self.close()
 
     # --- low-level -----------------------------------------------------------
-    def _request(self, method: str, path: str, *, params: dict | None = None, json: Any | None = None) -> Any:
+    def _send(self, method: str, path: str, *, params: dict | None = None, json: Any | None = None) -> httpx.Response:
         url = f"{self._base}/api/v1{path}"
         try:
             r = self._http.request(method, url, params=params, json=json)
@@ -89,9 +89,28 @@ class VikunjaClient:
             except Exception:
                 detail = r.text[:200].strip()
             raise VikunjaError(f"{method} {path} -> HTTP {r.status_code} {detail}".rstrip(), status=r.status_code)
-        if not r.content:
-            return None
-        return r.json()
+        return r
+
+    def _request(self, method: str, path: str, *, params: dict | None = None, json: Any | None = None) -> Any:
+        r = self._send(method, path, params=params, json=json)
+        return r.json() if r.content else None
+
+    def _get_all(self, path: str) -> list[dict]:
+        """GET every page of a list, without duplicates.
+
+        Vikunja silently caps ``per_page`` at a server setting (50 by default), so a "short" page
+        does not mean the last one. The page count comes from the response header; without it, stop
+        at the first page that brings nothing new."""
+        found: dict[Any, dict] = {}
+        page = 1
+        while True:
+            r = self._send("GET", path, params={"page": page, "per_page": 50})
+            new = [x for x in (r.json() if r.content else None) or [] if x and x.get("id") not in found]
+            found.update((x.get("id"), x) for x in new)
+            total = r.headers.get("x-pagination-total-pages", "")
+            if not new or (total.isdigit() and page >= int(total)):
+                return list(found.values())
+            page += 1
 
     # --- projects ------------------------------------------------------------
     def list_projects(self) -> list[dict]:
@@ -166,22 +185,18 @@ class VikunjaClient:
         return self._request("GET", f"/tasks/{task_id}")
 
     # --- labels (global; create-if-missing, then attach) ---------------------
-    def _resolve_label_id(self, title: str) -> int:
-        labels = self._request("GET", "/labels", params={"per_page": 100}) or []
-        for label in labels:
-            if str(label.get("title", "")).lower() == title.lower():
-                return int(label["id"])
-        created = self._request("PUT", "/labels", json={"title": title})
-        return int(created["id"])
-
     def _attach_labels(self, task_id: int, labels: list[str]) -> None:
-        for name in labels:
-            name = name.strip()
-            if not name:
-                continue
-            lid = self._resolve_label_id(name)
+        names = [n.strip() for n in labels if n.strip()]
+        if not names:
+            return
+        ids: dict[str, int] = {}
+        for label in self._get_all("/labels"):
+            ids.setdefault(str(label.get("title", "")).lower(), int(label["id"]))
+        for name in names:
+            if name.lower() not in ids:
+                ids[name.lower()] = int(self._request("PUT", "/labels", json={"title": name})["id"])
             try:
-                self._request("PUT", f"/tasks/{task_id}/labels", json={"label_id": lid})
+                self._request("PUT", f"/tasks/{task_id}/labels", json={"label_id": ids[name.lower()]})
             except VikunjaError as e:
                 # 400 is Vikunja's "This label already exists on the task." — the one benign
                 # outcome, since attaching is idempotent from the caller's point of view.

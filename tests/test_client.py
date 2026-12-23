@@ -114,6 +114,7 @@ def test_resolve_project_not_found():
 # --- task fetch: view selection, pagination, dedupe -------------------------
 def test_get_project_tasks_pagination_and_dedupe():
     seen_pages = []
+    two_pages = {"x-pagination-total-pages": "2"}
 
     def handler(req):
         p = req.url.path
@@ -123,16 +124,16 @@ def test_get_project_tasks_pagination_and_dedupe():
             page = int(req.url.params.get("page"))
             seen_pages.append(page)
             if page == 1:
-                return httpx.Response(200, json=[{"id": i} for i in range(1, 51)])  # full page -> continue
+                return httpx.Response(200, json=[{"id": i} for i in range(1, 51)], headers=two_pages)
             if page == 2:
-                return httpx.Response(200, json=[{"id": 50}, {"id": 51}])  # overlap id 50, short -> stop
+                return httpx.Response(200, json=[{"id": 50}, {"id": 51}], headers=two_pages)  # overlap id 50
             return httpx.Response(200, json=[])
         raise AssertionError(f"unexpected {p}")
 
     c = make_client(handler)
     tasks = c.get_project_tasks(7, include_done=False)
     assert [t["id"] for t in tasks] == list(range(1, 52))  # 1..51, deduped
-    assert seen_pages == [1, 2]  # stopped after the short page
+    assert seen_pages == [1, 2]  # stopped at the page count from the header
 
 
 def test_include_done_uses_table_view():
@@ -335,3 +336,44 @@ def test_http_error_carries_status():
     with pytest.raises(VikunjaError) as ei:
         make_client(handler).get_task(1)
     assert ei.value.status == 403
+
+
+# --- pagination -------------------------------------------------------------
+
+
+def paged(req: httpx.Request, items: list, *, header: bool = True, cap: int = 50) -> httpx.Response:
+    """Answer like Vikunja: per_page is silently capped, and a header gives the page count."""
+    size = min(int(req.url.params.get("per_page", cap)), cap)
+    page = int(req.url.params.get("page", 1))
+    headers = {"x-pagination-total-pages": str(-(-len(items) // size))} if header else {}
+    return httpx.Response(200, json=items[(page - 1) * size : page * size], headers=headers)
+
+
+@pytest.mark.parametrize("header", [True, False])
+def test_existing_label_beyond_the_first_page_is_reused(header):
+    attached = []
+
+    def handler(req):
+        if req.method == "GET":
+            return paged(req, [{"id": i, "title": f"l{i}"} for i in range(1, 121)], header=header, cap=20)
+        assert req.url.path != "/api/v1/labels", "must not create a duplicate label"
+        attached.append(json.loads(req.content)["label_id"])
+        return httpx.Response(200, json={})
+
+    make_client(handler)._attach_labels(42, ["L110"])
+    assert attached == [110]
+
+
+def test_new_label_named_twice_is_created_once():
+    created = []
+
+    def handler(req):
+        if req.method == "GET":
+            return paged(req, [])
+        if req.url.path == "/api/v1/labels":
+            created.append(json.loads(req.content)["title"])
+            return httpx.Response(200, json={"id": 5})
+        return httpx.Response(200, json={})
+
+    make_client(handler)._attach_labels(42, ["New", "new"])
+    assert created == ["New"]
