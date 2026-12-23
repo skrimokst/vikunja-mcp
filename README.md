@@ -51,6 +51,15 @@ uv tool install git+ssh://git@your-git-host/you/vikunja-mcp.git
 uv tool upgrade vikunja-mcp                                        # update later (re-fetches the remote)
 ```
 
+If your git host's ssh user is not `git` (Gitea may use `gitea`), leave the user out of the url and set
+it in `~/.ssh/config`. `uv` appears to drop any other user from the address it saves, so the install
+works but a later `uv tool upgrade` logs in with your local username and fails with
+`Permission denied (publickey)`. A `Host` alias with `HostName`, `User` and `IdentityFile` does it:
+
+```bash
+uv tool install git+ssh://your-alias/you/vikunja-mcp.git
+```
+
 Two things to get right when installing/upgrading from the remote:
 
 - **Push first.** The build uses the remote's *committed* state, so `git push` your work before you
