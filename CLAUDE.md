@@ -74,6 +74,8 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
 - **Write-only**: never add a delete tool.
 - **Claude Code and Claude Desktop both count**: skills, `INSTRUCTIONS` and error text must work in
   each. Desktop has no launching shell and no repo settings, so say which app a step is for.
+- **Every tool gets `annotations`** (`READ`, `CHANGE` or `OVERWRITE` in `server.py`), so clients can tell
+  safe reads from writes.
 - **Errors meant for Claude must be `ToolError`s** (`VikunjaError` is one). `mcp` 2.x hides the text of
   any other exception, so "ask the user which project" would never arrive. Direct function calls
   don't show this; test it through `Client`.

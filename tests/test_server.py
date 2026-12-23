@@ -326,3 +326,18 @@ def test_token_help_covers_desktop_and_code(env):
 
     assert "Claude Desktop: enter the token in this extension's settings" in text
     assert "Claude Code: set it in the shell" in text
+
+
+def test_tools_say_whether_they_read_change_or_overwrite():
+    tools = _over_mcp(lambda c: c.list_tools()).tools
+    hints = {t.name: (t.annotations.read_only_hint, t.annotations.destructive_hint) for t in tools}
+
+    assert hints == {
+        "check_connection": (True, None),
+        "list_tasks": (True, None),
+        "get_task": (True, None),
+        "add_task": (False, False),
+        "update_task": (False, True),
+        "complete_task": (False, False),
+        "reopen_task": (False, False),
+    }

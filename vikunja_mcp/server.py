@@ -14,6 +14,7 @@ from pathlib import Path
 import truststore
 from mcp.extensions.skills.server import Skills
 from mcp.server.mcpserver import MCPServer
+from mcp_types import ToolAnnotations
 
 from .client import VikunjaClient, VikunjaError
 from .config import TOKEN_SETUP_HELP, Config, config_issues, load_config
@@ -54,6 +55,13 @@ mcp = MCPServer(
     # Every skills/<name>/SKILL.md is served; clients without skills support just ignore them.
     extensions=[Skills(Path(__file__).parent / "skills")],
 )
+
+
+# Hints clients can use to decide what needs the user's approval. update_task counts as destructive
+# because it replaces titles and descriptions, and Vikunja keeps no old copy.
+READ = ToolAnnotations(read_only_hint=True)
+CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=False)
+OVERWRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 
 
 def _client(cfg: Config) -> VikunjaClient:
@@ -159,7 +167,7 @@ def _fmt_task(t: dict) -> dict:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 def check_connection(project_id: int | None = None) -> dict:
     """Verify the server can reach Vikunja with the configured URL + token.
 
@@ -207,7 +215,7 @@ def check_connection(project_id: int | None = None) -> dict:
         return {"ready": False, "issues": [str(e) + hint]}
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 def list_tasks(project_id: int | None = None, include_done: bool = False) -> list[dict]:
     """List tasks in a Vikunja project (open only unless include_done=true).
 
@@ -225,7 +233,7 @@ def list_tasks(project_id: int | None = None, include_done: bool = False) -> lis
     return [_fmt_task(t) for t in tasks]
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 def get_task(task_id: int) -> dict:
     """Get a single task by its global id, including its description.
 
@@ -258,7 +266,7 @@ def get_task(task_id: int) -> dict:
     return out
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 def add_task(
     title: str,
     project_id: int | None = None,
@@ -296,7 +304,7 @@ def add_task(
     return _fmt_task(t)
 
 
-@mcp.tool()
+@mcp.tool(annotations=OVERWRITE)
 def update_task(
     task_id: int,
     title: str | None = None,
@@ -340,7 +348,7 @@ def update_task(
     return _fmt_task(t)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 def complete_task(task_id: int) -> dict:
     """Mark a task done. Returns the updated task."""
     cfg = load_config()
@@ -349,7 +357,7 @@ def complete_task(task_id: int) -> dict:
         return _fmt_task(c.set_done(task_id, True))
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 def reopen_task(task_id: int) -> dict:
     """Reopen a completed task (mark not done). Returns the updated task."""
     cfg = load_config()
