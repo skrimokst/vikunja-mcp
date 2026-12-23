@@ -97,6 +97,7 @@ uv run pytest      # optional: run the client tests
 | Instance URL | `VIKUNJA_URL` | **required**; the http(s) base URL of your instance |
 | Default project by **ID** | `VIKUNJA_PROJECT_ID` | optional, preferred; set it **per repo** (below); no `/projects` lookup → minimal token |
 | Default project by name | `VIKUNJA_PROJECT` | optional; its name→ID lookup needs 'read all projects' |
+| Your username | `VIKUNJA_USERNAME` | optional; whose tasks `next_tasks` falls back to. Unset, Claude asks when it needs it |
 | Token | `VIKUNJA_API_TOKEN` | **secret — session env only**, see below |
 
 - **Token — session env only, never persisted.** Set it in the shell/session you launch the MCP
@@ -126,6 +127,7 @@ Each setting has **one** right home, because each changes at a different rate:
 | --- | --- | --- |
 | `VIKUNJA_API_TOKEN` | the **shell** you launch from | secret; never in any file |
 | `VIKUNJA_URL` | **user** scope — register the server once | one instance per machine |
+| `VIKUNJA_USERNAME` | **user** scope — `~/.claude/settings.json` `env` | you are the same person in every repo |
 | `VIKUNJA_PROJECT_ID` | **per repo** — `.claude/settings.json` `env` | differs for every repo |
 
 Register the server once, at user scope, with only the URL. For a standalone-tool install, register
@@ -196,9 +198,10 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | --- | --- |
 | `check_connection(project_id?)` | readiness probe. With a project: verifies a task read. Without: lists the projects the token can see (see below) |
 | `list_tasks(project_id?, include_done=false, search?, labels?, min_priority?, due_before?, limit?)` | open tasks (or all) that meet every condition, sorted open→priority→id, then cut to `limit`. `search="#12"` finds UI number 12 |
+| `next_tasks(project_id?, username?)` | what to work on: in progress, then overdue, then urgent; if none, the user's own tasks. Up to 7, with their latest 2 comments, and the total |
 | `get_task(task_id)` | one task, including its description (returned as **markdown** — see below) |
 | `add_task(title, project_id?, description?, priority?, due?, labels?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing) |
-| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name; `due=""`/`description=""` clear; `description_append` grows the description (see below) |
+| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?, progress?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name; `progress` is 0..100, rounded down to tens; `due=""`/`description=""` clear; `description_append` grows the description (see below) |
 | `list_labels(search?)` | names of the existing labels, to reuse instead of creating near-duplicates |
 | `complete_task(task_id)` / `reopen_task(task_id)` | mark done / not done |
 | `add_relation(task_id, kind, other_task_id)` | relate two tasks: `subtask`, `parenttask`, `blocking`, `blocked`, `precedes`, `follows`, `duplicateof`, `duplicates`, `related`. Vikunja adds the inverse |
@@ -215,6 +218,7 @@ Tasks come back as structured JSON. Priority is `0..5`: `0`=Unset `1`=Low `2`=Me
 | `id` | **global**; this is what every `task_id` argument takes |
 | `index`, `identifier` | the per-project number the UI shows (`26`, `TEST-26`) — display only |
 | `project_id` | which project the task is in; the task-id tools take no project, so this is the only way to tell |
+| `progress` | percent done, `0`..`100`; writable via `update_task` |
 | `title`, `done`, `priority`, `labels` | writable via `add_task`/`update_task` |
 | `due` | `yyyy-MM-dd`; `""` when unset |
 | `done_at`, `start_date`, `end_date`, `created`, `updated` | RFC3339; `""` when unset |
@@ -229,7 +233,7 @@ Everything above rides in the payload Vikunja already sends, so none of it costs
 with nothing in it for a caller. Unset dates arrive as `0001-01-01T00:00:00Z` and are normalized to
 `""`, so nothing renders a year-1 timestamp as real.
 
-Only `title`/`description`/`priority`/`due`/`labels`, done and relations are **writable**; the
+Only `title`/`description`/`priority`/`due`/`labels`/`progress`, done and relations are **writable**; the
 rest are reported as-is.
 `assignees` are usernames rather than ids because a project-scoped token gets **401 on `GET /user`**
 — it can read the assignees embedded in a task, but cannot look a user up, so an id would be a

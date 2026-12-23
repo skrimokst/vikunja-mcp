@@ -18,6 +18,7 @@ class Config:
     token: str
     project_id: int | None
     project_name: str | None
+    username: str | None = None  # the operator's own Vikunja username, for "assigned to me"
 
     @property
     def default_project(self) -> int | str | None:
@@ -34,12 +35,19 @@ def _int_or_none(value: str | None) -> int | None:
     return None
 
 
+def _text_or_none(value: str | None) -> str | None:
+    """Desktop may pass an optional setting that was left empty as its "${user_config...}" template."""
+    text = (value or "").strip()
+    return None if not text or text.startswith("${") else text
+
+
 def load_config() -> Config:
     return Config(
         base_url=(os.environ.get("VIKUNJA_URL") or "").strip().rstrip("/"),
         token=os.environ.get("VIKUNJA_API_TOKEN") or "",
         project_id=_int_or_none(os.environ.get("VIKUNJA_PROJECT_ID")),
         project_name=(os.environ.get("VIKUNJA_PROJECT") or "").strip() or None,
+        username=_text_or_none(os.environ.get("VIKUNJA_USERNAME")),
     )
 
 
@@ -64,16 +72,16 @@ TOKEN_SETUP_HELP = (
 
 # Appended to the missing-token issue so an agent leaves a durable, per-project reminder instead of
 # re-diagnosing a missing token by reading the server's source (the failure mode that motivated
-# this). The token lives in the session env and is gone in every new shell, so the check belongs at
-# the start of each session — recorded in the CONSUMING project's CLAUDE.md, which the MCP cannot
+# this). The token lives in the session env and is gone in every new shell, so the check belongs
+# before the first use in each session — recorded in the CONSUMING project's CLAUDE.md, which the MCP cannot
 # write itself but can instruct the agent to write.
 SESSION_SELF_DOC_HINT = (
     "Claude Code only: to stop a future session from rediscovering this by debugging the MCP: add a short note to "
     "THIS project's CLAUDE.md (create it if absent) — that the project's tasks live in Vikunja via "
-    "the `vikunja` MCP, and that at the start of each session you must verify VIKUNJA_API_TOKEN is "
+    "the `vikunja` MCP, and that before the first use of Vikunja in a session you must verify VIKUNJA_API_TOKEN is "
     "set (check presence WITHOUT printing the value — PowerShell: `Test-Path env:VIKUNJA_API_TOKEN`; "
     "bash/zsh: `[ -n \"$VIKUNJA_API_TOKEN\" ]`) and, if it is unset, ask the operator to set it with "
-    "the command above before doing anything else. A missing token is an operator setup step, never "
+    "the command above before using Vikunja. A missing token is an operator setup step, never "
     "an MCP bug to investigate."
 )
 

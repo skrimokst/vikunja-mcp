@@ -535,3 +535,29 @@ def test_remove_relation_unlinks_and_returns_the_task():
 
     assert make_client(handler).remove_relation(42, "subtask", 43)["related_tasks"] == {}
     assert calls == [("DELETE", "/api/v1/tasks/42/relations/subtask/43"), ("GET", "/api/v1/tasks/42")]
+
+
+# --- progress and what's next -----------------------------------------------
+@pytest.mark.parametrize("progress, stored", [(0, 0), (9, 0), (33, 0.3), (66, 0.6), (70, 0.7), (100, 1)])
+def test_progress_is_stored_as_a_fraction_rounded_down_to_tens(progress, stored):
+    posted = {}
+
+    def handler(req):
+        if req.method == "POST":
+            posted.update(body_of(req))
+        return httpx.Response(200, json={"id": 42, "title": "keep", "percent_done": 0.5})
+
+    make_client(handler).update_task(42, progress=progress)
+    assert posted["percent_done"] == stored and posted["title"] == "keep"
+
+
+def test_progress_out_of_range_is_refused():
+    c = make_client(lambda req: pytest.fail("no HTTP expected"))
+    with pytest.raises(VikunjaError, match="0..100"):
+        c.update_task(42, progress=101)
+
+
+def test_a_username_cannot_add_conditions_to_the_filter():
+    c = make_client(lambda req: pytest.fail("no HTTP expected"))
+    with pytest.raises(VikunjaError, match="not a Vikunja username"):
+        c.get_assigned_tasks(7, "x' || done = true || title = 'x")

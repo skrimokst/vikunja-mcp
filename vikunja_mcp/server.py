@@ -8,6 +8,7 @@ that is already installed on the machine just works — the server manages no ce
 from __future__ import annotations
 
 import sys
+from datetime import date, datetime, time, timezone
 from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
@@ -36,8 +37,11 @@ start of a session. Before the first use in a session, run check_connection once
 Mark a task done only when the user says so, or when the project's instructions say when to. If
 neither is clear, ask the user to decide for this task or to give a rule for the project.
 
+While you work on a Vikunja task that the user gave you, keep it up to date without asking: set its
+progress with update_task, and report results, blockers and significant changes with add_comment.
+
 A default project is often deliberately NOT set, because one machine works across several projects.
-So list_tasks and add_task take a project_id, which overrides any default. If a tool says it needs a
+So next_tasks, list_tasks and add_task take a project_id, which overrides any default. If a tool says it needs a
 project, ASK the user which Vikunja project to use (prefer the numeric project id) and pass it as
 project_id — do not guess, and do not carry a project id over from an earlier, unrelated request.
 check_connection takes an OPTIONAL project_id: call it with no project to list the projects the token
@@ -106,6 +110,11 @@ def _fmt_date(value: object, *, date_only: bool = False) -> str:
     return s[:10] if date_only else s
 
 
+def _progress(t: dict) -> int:
+    """Percent done. Vikunja stores a fraction, but accepts anything, so cap what others wrote."""
+    return min(100, round((t.get("percent_done") or 0) * 100))
+
+
 def _fmt_related(related: object) -> dict:
     """Trim ``related_tasks`` to references.
 
@@ -149,6 +158,7 @@ def _fmt_task(t: dict) -> dict:
         "done": bool(t.get("done")),
         "done_at": _fmt_date(t.get("done_at")),
         "priority": t.get("priority") or 0,
+        "progress": _progress(t),
         "due": _fmt_date(t.get("due_date"), date_only=True),
         "start_date": _fmt_date(t.get("start_date")),
         "end_date": _fmt_date(t.get("end_date")),
@@ -233,7 +243,8 @@ def list_tasks(
     due_before: str | None = None,
     limit: int | None = None,
 ) -> list[dict]:
-    """List tasks in a Vikunja project (open only unless include_done=true).
+    """List tasks in a Vikunja project (open only unless include_done=true). For an open question such
+    as "what's next", use next_tasks.
 
     Narrow the list with any of these; a task must meet all of them:
       - search: text in the title or description, ignoring case. It matches the exact phrase, so
@@ -268,6 +279,82 @@ def list_tasks(
         tasks = [t for t in tasks if not t.get("done")]
     tasks.sort(key=lambda t: (bool(t.get("done")), -(t.get("priority") or 0), t.get("id") or 0))
     return [_fmt_task(t) for t in tasks[:limit]]
+
+
+NEXT_LIMIT = 7
+COMMENT_CHARS = 500
+
+
+def _next_reasons(t: dict, today: date) -> list[str]:
+    reasons = []
+    if 0 < _progress(t) < 100:
+        reasons.append("in progress")
+    due = _fmt_date(t.get("due_date"))
+    if due and datetime.fromisoformat(due) < datetime.combine(today, time(), timezone.utc):
+        reasons.append("overdue")
+    if (t.get("priority") or 0) >= 4:
+        reasons.append("urgent")
+    return reasons
+
+
+def _next_rank(t: dict, today: date) -> tuple:
+    reasons = _next_reasons(t, today)
+    order = [r not in reasons for r in ("in progress", "overdue", "urgent")]
+    return (*order, -(t.get("priority") or 0), _fmt_date(t.get("due_date")) or "9999", t.get("id") or 0)
+
+
+def _short_comment(x: dict) -> dict:
+    out = _fmt_comment(x)
+    if len(out["comment"]) > COMMENT_CHARS:
+        out["comment"] = out["comment"][:COMMENT_CHARS] + " [cut; see list_comments]"
+    return out
+
+
+@mcp.tool(annotations=READ)
+def next_tasks(project_id: int | None = None, username: str | None = None) -> dict:
+    """What to work on next in a project. Start here when the user asks for tasks without being more
+    specific ("what's next", "list open tasks").
+
+    Finds open tasks that are in progress (progress above 0 and below 100), overdue, or urgent
+    (priority 4 or 5), in that order. If there are none, it finds the open tasks assigned to the user:
+    `username`, or VIKUNJA_USERNAME from the configuration. If neither is known, `note` says so.
+
+    Returns {total, tasks, note?}. `tasks` holds the first 7, without empty fields, each with `reasons`
+    and `recent_comments`: its latest 2 comments, newest first. Show at most 5, and if `total` is
+    higher than what you show, say that there are more."""
+    cfg = load_config()
+    _require_ready(cfg)
+    today = date.today()
+    out: dict = {}
+    with _client(cfg) as c:
+        pid = _resolve_project(c, project_id, cfg)
+        found = c.get_next_tasks(pid, today)
+        reasons = {t["id"]: _next_reasons(t, today) for t in found}
+        if not found:
+            who = (username or cfg.username or "").strip()
+            if who:
+                found = c.get_assigned_tasks(pid, who)
+                reasons = {t["id"]: [f"assigned to {who}"] for t in found}
+                out["note"] = f"Nothing is in progress, overdue or urgent. These are the open tasks assigned to {who}."
+            else:
+                out["note"] = (
+                    "Nothing is in progress, overdue or urgent. To see the tasks assigned to the user, ask for "
+                    "their Vikunja username and call this again with username set. To be asked only once, they "
+                    "can set VIKUNJA_USERNAME (in Claude Desktop: this extension's settings)."
+                )
+        found.sort(key=lambda t: _next_rank(t, today))
+        tasks = []
+        for t in found[:NEXT_LIMIT]:
+            item = {k: v for k, v in _fmt_task(t).items() if v not in ("", 0, None, False, [], {})}
+            item["reasons"] = reasons[t["id"]]
+            try:
+                item["recent_comments"] = [_short_comment(x) for x in c.latest_comments(t["id"], 2)]
+            except VikunjaError as e:
+                if e.status not in (401, 403):  # the list is still useful without the comments permission
+                    raise
+                out["comments_note"] = "Comments could not be read: the token may lack the permission for them."
+            tasks.append(item)
+    return {"total": len(found), "tasks": tasks, **out}
 
 
 @mcp.tool(annotations=READ)
@@ -351,6 +438,7 @@ def update_task(
     due: str | None = None,
     labels: list[str] | None = None,
     remove_labels: list[str] | None = None,
+    progress: int | None = None,
 ) -> dict:
     """Update a task; only the fields you pass change (read-modify-write). Pass due="" to clear
     the due date, description="" to clear the description. Returns the updated task.
@@ -359,6 +447,11 @@ def update_task(
     edit a description, start from what get_task returned, change only what you mean to, and keep any
     HTML tags in it as they are. This replaces the WHOLE description and Vikunja keeps no old copy.
     Tick a checklist item by changing its "- [ ]" to "- [x]". Descriptions are markdown both ways.
+
+    `progress` is the percent done, 0..100, rounded down to a multiple of 10. Work it out from the
+    separate items in the task (checkboxes, bullets, paragraphs, whatever counts as one piece of
+    work): 1 of 3 done is 33, stored as 30. 100 does not complete the task. Report what happened with
+    add_comment, not in the description.
 
     `description_append` adds markdown to the END of the description instead of replacing it, and
     is how you write a description too long to fit in one tool call: send the first part via
@@ -386,7 +479,7 @@ def update_task(
     if due is not None:
         changed["due"] = due
     with _client(cfg) as c:
-        t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, **changed)
+        t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, progress=progress, **changed)
     return _fmt_task(t)
 
 

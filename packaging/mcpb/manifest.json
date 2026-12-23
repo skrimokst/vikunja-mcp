@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "vikunja-mcp",
   "display_name": "Vikunja MCP",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP server for managing tasks in a Vikunja instance over its REST API (stdio; write-only, no delete).",
   "author": { "name": "skrimokst" },
   "server": {
@@ -13,7 +13,8 @@
       "args": [],
       "env": {
         "VIKUNJA_URL": "${user_config.vikunja_url}",
-        "VIKUNJA_API_TOKEN": "${user_config.vikunja_api_token}"
+        "VIKUNJA_API_TOKEN": "${user_config.vikunja_api_token}",
+        "VIKUNJA_USERNAME": "${user_config.vikunja_username}"
       }
     }
   },
@@ -30,6 +31,13 @@
       "description": "Project-scoped service-account API token. Stored in the OS keychain, injected at launch.",
       "required": true,
       "sensitive": true
+    },
+    "vikunja_username": {
+      "type": "string",
+      "title": "Your Vikunja username (optional)",
+      "description": "Your own username, not the token's account. Used to find the tasks assigned to you.",
+      "required": false,
+      "default": ""
     }
   }
 }

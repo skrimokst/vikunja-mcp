@@ -335,6 +335,7 @@ def test_tools_say_whether_they_read_change_or_overwrite():
     assert hints == {
         "check_connection": (True, None),
         "list_tasks": (True, None),
+        "next_tasks": (True, None),
         "get_task": (True, None),
         "add_task": (False, False),
         "update_task": (False, True),
@@ -377,3 +378,91 @@ def test_list_tasks_limit_keeps_the_first_after_sorting(env, monkeypatch):
     assert len(server.list_tasks(project_id=7)) == 5
     with pytest.raises(server.VikunjaError, match="limit"):
         server.list_tasks(project_id=7, limit=0)
+
+
+# --- next_tasks -------------------------------------------------------------
+class NextClient:
+    def __init__(self, found=(), assigned=(), comment_error=None):
+        self.found, self.assigned, self.comment_error, self.asked = list(found), list(assigned), comment_error, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def resolve_project_id(self, project):
+        return project
+
+    def get_next_tasks(self, pid, today):
+        return self.found
+
+    def get_assigned_tasks(self, pid, username):
+        self.asked.append(username)
+        return self.assigned
+
+    def latest_comments(self, task_id, count):
+        if self.comment_error:
+            raise self.comment_error
+        return [{"id": 1, "comment": "<p>" + "x" * 600 + "</p>", "author": {"username": "service"}}][:count]
+
+
+@pytest.fixture
+def next_client(env, monkeypatch):
+    env.delenv("VIKUNJA_USERNAME", raising=False)
+
+    def use(**kwargs):
+        fake = NextClient(**kwargs)
+        monkeypatch.setattr(server, "_client", lambda cfg: fake)
+        return fake
+
+    return use
+
+
+def test_next_tasks_puts_started_work_first_then_overdue_then_urgent(next_client):
+    next_client(found=[
+        {"id": 1, "priority": 5},
+        {"id": 2, "due_date": "2020-01-01T00:00:00Z"},
+        {"id": 3, "percent_done": 0.3},
+        {"id": 4, "due_date": "2020-01-01T00:00:00Z", "priority": 4},
+    ])
+    out = server.next_tasks(project_id=7)
+
+    assert [(t["id"], t["reasons"]) for t in out["tasks"]] == [
+        (3, ["in progress"]), (4, ["overdue", "urgent"]), (2, ["overdue"]), (1, ["urgent"])]
+    assert out["tasks"][0]["progress"] == 30 and "labels" not in out["tasks"][0]
+    assert out["tasks"][0]["recent_comments"][0]["comment"].endswith("[cut; see list_comments]")
+    assert "note" not in out
+
+
+def test_next_tasks_returns_seven_and_the_real_total(next_client):
+    next_client(found=[{"id": i, "priority": 4} for i in range(1, 21)])
+    out = server.next_tasks(project_id=7)
+    assert len(out["tasks"]) == 7 and out["total"] == 20
+
+
+def test_next_tasks_falls_back_to_the_users_own_tasks(next_client, env):
+    fake = next_client(assigned=[{"id": 9}])
+    assert "ask for their Vikunja username" in server.next_tasks(project_id=7)["note"]
+    assert fake.asked == []
+
+    env.setenv("VIKUNJA_USERNAME", "ana")
+    assert server.next_tasks(project_id=7)["tasks"][0]["reasons"] == ["assigned to ana"]
+    server.next_tasks(project_id=7, username="bob")
+    assert fake.asked == ["ana", "bob"]
+
+
+def test_unset_desktop_setting_is_not_a_username(env):
+    env.setenv("VIKUNJA_USERNAME", "${user_config.vikunja_username}")
+    assert server.load_config().username is None
+
+
+def test_next_tasks_survives_a_token_without_comments(next_client):
+    next_client(found=[{"id": 1, "priority": 4}], comment_error=server.VikunjaError("no", status=401))
+    out = server.next_tasks(project_id=7)
+    assert out["total"] == 1 and "could not be read" in out["comments_note"]
+
+
+def test_progress_written_by_others_is_capped():
+    assert _fmt_task({"percent_done": 50})["progress"] == 100
+    assert _fmt_task({"percent_done": 0.29})["progress"] == 29

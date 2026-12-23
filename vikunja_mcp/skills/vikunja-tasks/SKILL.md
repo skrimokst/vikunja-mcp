@@ -11,7 +11,7 @@ description: >
 
 # Vikunja task management
 
-Use this server's tools: `check_connection`, `list_tasks`, `get_task`, `add_task`, `update_task`,
+Use this server's tools: `check_connection`, `next_tasks`, `list_tasks`, `get_task`, `add_task`, `update_task`,
 `complete_task`, `reopen_task`, `list_labels`, `add_relation`, `remove_relation`, `list_comments`, `add_comment`, `edit_comment`. They are **write-only: there is no delete, by design**. If the user
 wants a task deleted, say so and point them to the Vikunja UI.
 
@@ -19,7 +19,8 @@ wants a task deleted, say so and point them to the Vikunja UI.
 
 Only when the user asks for something that needs it: managing work ("what's next", "list open tasks",
 "add a task", "mark HL-42 done") or setting it up ("initialize Vikunja"). Don't call any tool on your
-own initiative, such as at the start of a session or because you finished some work.
+own initiative, such as at the start of a session or because you finished work that isn't a Vikunja
+task. Keeping a task up to date while you work on it is part of that request.
 
 ## Startup: once per session, at the first such request
 
@@ -27,7 +28,7 @@ Go in order and stop at the first blocker; don't retry blindly.
 
 ### 1. Resolve the project
 
-`list_tasks` and `add_task` need a project. The other task tools take only a task id. Look in order:
+`next_tasks`, `list_tasks` and `add_task` need a project. The other task tools take only a task id. Look in order:
 
 1. A project the user named in this request.
 2. `env.VIKUNJA_PROJECT_ID` (preferred) or `env.VIKUNJA_PROJECT` in the repo's
@@ -80,18 +81,22 @@ If the request was only to set Vikunja up, say that it is ready and stop. Don't 
 ## Showing tasks
 
 When the user asks for tasks without being more specific ("what's next", "list open tasks"), start with
-what is urgent or overdue:
+what is in progress, overdue or urgent:
 
-1. Call `list_tasks` twice, each with `limit=7`: once with `min_priority=4`, once with `due_before` set
-   to today's date.
-2. Merge the two, without repeats, and show **at most 5**: overdue first, then by priority. Give each
-   one's `identifier`, title, priority and due date.
-3. If you got more than you show, say that there are more with this filter, and offer them.
-4. If nothing is urgent or overdue, say so and offer the other open tasks.
+1. Call `next_tasks`. It returns up to 7 tasks that are in progress, overdue or urgent, in that order,
+   each with its latest 2 comments.
+2. Show **at most 5**, in the order given: `identifier`, title, why it is listed, progress, priority and
+   due date. Add a few words from the comments where they matter, above all a blocker.
+3. If `total` is higher than what you show, say how many more there are, and offer them.
+4. If nothing matched, it returns the tasks assigned to the user. If it asks for their username, ask the
+   user, and call it again with `username`. Offer to save it: in Claude Code as `VIKUNJA_USERNAME` under
+   `env` in `~/.claude/settings.json`; in Claude Desktop they enter it in the extension's settings. It is
+   the user's own username, not the token's account.
+5. If there is still nothing, say so and offer the other open tasks.
 
 When the user is more specific ("only security", "top 10", "include done"), use the filter and the count
-they gave. Without a count, get 7 and show 5 in the same way. The limit of 7 doesn't tell you the total,
-so say "there are more", not how many.
+they gave with `list_tasks`. Without a count, pass `limit=7` and show 5 in the same way. There the limit
+hides the total, so say "there are more", not how many.
 
 ## Finding a task
 
@@ -118,10 +123,9 @@ distinctive word, and try another before saying that a task doesn't exist.
   one. To add to one, use `description_append`; `description` replaces all of it.
   Checklists are `- [ ]` and `- [x]`. If a description contains HTML tags, such as a mention, keep
   them as they are when rewriting it.
-- **Comments** are for progress, findings and questions, so the description stays the statement of
-  the work. `get_task` leaves them out: before working on a task, read `list_comments` too. Comment
-  when something is worth knowing later, not for every step. `edit_comment` is for correcting one,
-  and works only on comments from the server's own account.
+- **Comments** are where work is reported; the description states what the work is. `get_task` leaves
+  them out, so use `list_comments`. `edit_comment` is for correcting one, and works only on comments
+  from the server's own account.
 - **Relations** (`add_relation`) link existing tasks. With `subtask`, the *other* task becomes the
   subtask; with `blocking`, the first task blocks the other. If the
   direction isn't clear from the request, ask. `remove_relation` unlinks them again.
@@ -132,11 +136,28 @@ distinctive word, and try another before saying that a task doesn't exist.
 - **Updates** change only the fields you pass.
 - Never put passwords, tokens or keys in a task.
 
+## Working on a task
+
+When the user asks you to work on a Vikunja task, keep it up to date without asking:
+
+1. Read it first with `get_task` and `list_comments`.
+2. Count the separate items in it: checkboxes, bullet points, paragraphs, anything that is one piece of
+   work. A single piece of work counts as one item.
+3. Each time you finish an item, call `update_task`: tick its checkbox if it has one, and set `progress`
+   to the share of items done. 1 of 3 is 33, which is stored as 30.
+4. Use `add_comment` for results, blockers and significant changes, with enough detail for someone who
+   wasn't here. Don't comment on every small step.
+5. Change the description only when the work itself changes, such as its scope, and say so in a comment.
+   Then work out the progress again.
+
+All items done is progress 100, which does not complete the task; see "Completing" above.
+
 ## Adding several tasks at once
 
 When filing follow-ups from a conversation, notes or a document, mistakes can't be deleted, so:
 
-1. Read the project with `include_done=true` and look for tasks that already cover each item.
+1. For each item, search for a task that already covers it: `list_tasks` with one distinctive word in
+   `search`, `include_done=true` and `limit=7`. Try a second word if the first finds nothing.
 2. Draft one task per outcome. Give each a title that starts with a verb and makes sense on its own,
    and a description with the context someone will need later. Set a priority or due date only if the
    source gives one.

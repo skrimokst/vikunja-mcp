@@ -8,6 +8,7 @@ coercion, and converting descriptions to the HTML Vikunja stores (see ``markup.p
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 import httpx
@@ -16,6 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from .markup import to_vk_html
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_USERNAME_RE = re.compile(r"^[^\s'\"&|()\\]+$")  # keeps a name from adding conditions to a filter
 _UNSET: Any = object()  # sentinel: "argument not provided" vs. an explicit "" (which clears)
 
 
@@ -54,6 +56,11 @@ def _comment_html(text: str) -> str:
     if not text.strip():
         raise VikunjaError("a comment needs some text; comments cannot be deleted here, so blanking one is refused too.")
     return to_vk_html(text)
+
+
+def check_progress(progress: int | None) -> None:
+    if progress is not None and not (0 <= progress <= 100):
+        raise VikunjaError("progress must be 0..100 (percent)")
 
 
 class VikunjaClient:
@@ -217,6 +224,23 @@ class VikunjaClient:
         if unknown:
             raise VikunjaError(f"no such label: {', '.join(sorted(unknown))}. See list_labels for the names in use.")
 
+    def get_next_tasks(self, project_id: int, today: date) -> list[dict]:
+        """Open tasks that are in progress, overdue on ``today`` or urgent."""
+        return self._open_tasks(
+            project_id,
+            f"(priority >= 4 || due_date < '{to_vk_date(today.isoformat())}'"
+            " || (percent_done > 0 && percent_done < 1))",
+        )
+
+    def get_assigned_tasks(self, project_id: int, username: str) -> list[dict]:
+        if not _USERNAME_RE.match(username):
+            raise VikunjaError(f"not a Vikunja username: {username!r}")
+        return self._open_tasks(project_id, f"assignees in '{username}'")
+
+    def _open_tasks(self, project_id: int, condition: str) -> list[dict]:
+        params = {"sort_by": "id", "order_by": "asc", "filter": f"done = false && {condition}"}
+        return self._project_tasks(project_id, self._get_all, **params)
+
     def get_task(self, task_id: int) -> dict:
         return self._request("GET", f"/tasks/{task_id}")
 
@@ -299,6 +323,7 @@ class VikunjaClient:
         due: Any = _UNSET,
         labels: list[str] | None = None,
         remove_labels: list[str] | None = None,
+        progress: int | None = None,
     ) -> dict:
         """Read-modify-write: only provided fields change. ``description=""`` clears the
         description; ``due=""`` clears the due date.
@@ -309,6 +334,7 @@ class VikunjaClient:
         exists so a caller can build a description too large to send in one call — each chunk
         costs only its own size, even though the whole description is re-sent to Vikunja."""
         check_priority(priority)
+        check_progress(progress)
         if description is not _UNSET and description_append is not _UNSET:
             raise VikunjaError(
                 "pass description or description_append, not both — the first replaces the "
@@ -329,6 +355,8 @@ class VikunjaClient:
             task["description"] = (task.get("description") or "") + to_vk_html(description_append)
         if priority is not None:
             task["priority"] = priority
+        if progress is not None:
+            task["percent_done"] = progress // 10 / 10  # Vikunja's own steps, rounded down
         if due is not _UNSET:
             task["due_date"] = to_vk_date(due)  # "" -> None -> clears
         result = self._request("POST", f"/tasks/{task_id}", json=task)
@@ -361,6 +389,11 @@ class VikunjaClient:
     def list_comments(self, task_id: int) -> list[dict]:
         """Every comment on a task, oldest first."""
         return sorted(self._get_all(f"/tasks/{task_id}/comments"), key=lambda x: x["id"])
+
+    def latest_comments(self, task_id: int, count: int) -> list[dict]:
+        """The newest comments, newest first."""
+        params = {"order_by": "desc", "per_page": count, "page": 1}
+        return self._request("GET", f"/tasks/{task_id}/comments", params=params) or []
 
     def add_comment(self, task_id: int, text: str) -> dict:
         return self._request("PUT", f"/tasks/{task_id}/comments", json={"comment": _comment_html(text)})

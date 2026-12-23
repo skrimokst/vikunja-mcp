@@ -51,7 +51,7 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   reads it from the process environment inherited from the shell that launched the MCP client.
 - **Config via env**: `VIKUNJA_URL` (required http(s) base URL), and an *optional* default project
   via `VIKUNJA_PROJECT_ID` (preferred) or `VIKUNJA_PROJECT`. Assume there is **no default** — one
-  machine often spans several projects — so `list_tasks` and `add_task` take a `project_id` that
+  machine often spans several projects — so `next_tasks`, `list_tasks` and `add_task` take a `project_id` that
   overrides the default, and error asking the user to name a project when neither exists.
   `check_connection`'s `project_id` is **optional**: with one it does a task read against it; with
   none it lists the projects the token can see (see minimal-scope below). The task-id tools
@@ -76,6 +76,8 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
 - **Never list tasks through a view.** A view's own filter always applies, so tasks go missing silently.
   `/projects/{id}/tasks` was once avoided as returning a partial subset; checked on 2.9.1, it is complete.
 - **Project 11 is the test project**: live checks may create and change anything there.
+- **Only when asked**: nothing calls Vikunja on its own initiative, but a task the user asked to work on is
+  kept up to date without asking (progress, comments). Completing needs the user's word or a project rule.
 - **Write-only**: never add a delete tool. The only approved `DELETE` calls unlink: a label from a task
   (`update_task`'s `remove_labels`) and two tasks from each other (`remove_relation`).
 - **Match labels by name, never by id.** The real instance has hundreds of labels sharing a few names,
