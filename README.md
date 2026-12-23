@@ -217,13 +217,14 @@ Tasks come back as structured JSON. `list_tasks` and `next_tasks` leave out unse
 | --- | --- |
 | `id` | **global**; this is what every `task_id` argument takes |
 | `index`, `identifier` | the per-project number the UI shows (`26`, `TEST-26`) — display only |
+| `url` | the task's page in Vikunja; Claude links to it whenever it names a task |
 | `project_id` | which project the task is in; the task-id tools take no project, so this is the only way to tell |
 | `progress` | percent done, `0`..`100`; writable via `update_task` |
 | `title`, `done`, `priority`, `labels` | writable via `add_task`/`update_task` |
 | `due` | `yyyy-MM-dd`; `""` when unset |
 | `done_at`, `start_date`, `end_date`, `created`, `updated` | RFC3339; `""` when unset |
 | `assignees` | **usernames**, read-only (see below) |
-| `related_tasks` | `{kind: [{id, identifier, title, done}]}` — references only |
+| `related_tasks` | `{kind: [{id, identifier, url, title, done}]}` — references only; `identifier` is empty for a task in another project |
 | `reminders` | `[{reminder, relative_to, relative_period}]` |
 | `repeat_after`, `repeat_mode` | seconds; `0` = does not repeat |
 | `description` | `get_task` only — markdown (converted from Vikunja's stored HTML), see above |

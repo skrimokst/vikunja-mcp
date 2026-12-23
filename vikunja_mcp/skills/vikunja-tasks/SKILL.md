@@ -84,7 +84,7 @@ what is started, overdue or urgent:
 
 1. Call `next_tasks`. It returns up to 7 tasks that are in progress, ready to complete, overdue or urgent,
    in that order, each with its latest 2 comments.
-2. Show **at most 5**, in the order given: `identifier`, title, why it is listed, progress, priority and
+2. Show **at most 5**, in the order given: linked `identifier`, title, why it is listed, progress, priority and
    due date. Add a few words from the comments where they matter, above all a blocker.
    For one that is "ready to complete", ask whether to mark it done.
 3. If `total` is higher than what you show, say how many more there are, and offer them.
@@ -156,7 +156,16 @@ When filing follow-ups from a conversation, notes or a document, mistakes can't 
 If `add_task` fails, check `list_tasks` before trying again: the task is created before its labels
 are attached, so it may already exist.
 
-## Reporting back
+## Naming tasks
 
-After a write, name each task by `identifier` and title and say what changed, so the user can
-confirm it. Use the `id` only if `identifier` is empty.
+**Every time** you name a task to the user, in lists, reports and running text, give its `identifier` as a
+link to its `url`:
+
+- Right: "[HL-42](https://vikunja.example.com/tasks/345) Renew the certificates is blocked."
+- Wrong: "The certificates task is blocked", "HL-42 is blocked", "task 345 is blocked".
+
+Use the `url` the tool returned. Don't build it: the number in it is the global `id`, not the `42`. If you
+only know the identifier, find the task first. If `identifier` is empty, link the title. In places that
+don't show links, such as a commit message, the identifier alone is enough.
+
+After a write, name each task this way and say what changed, so the user can check it.

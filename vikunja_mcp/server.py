@@ -49,9 +49,11 @@ can see (a good way to discover which id to pass), or with one to verify a task 
 Every other tool takes a task_id and no project: a task id is global, and identifies the task on
 its own.
 
-When you MENTION a task to the user, name it by its `identifier` (the per-project ref the Vikunja UI
-shows, e.g. "HL-12") — that is the only number they can see. The global `id` is a tool handle: pass
-it as task_id, but keep it out of your prose. Fall back to the id only if identifier is empty.
+ALWAYS name a task to the user by its `identifier` (the per-project ref the Vikunja UI shows, e.g.
+"HL-12"), as a link to its `url`: [HL-12](https://…/tasks/345). Add the title when it helps, but never
+give the title alone. Take the `url` from the tool result; do not build it, because the number in it is
+the global `id`, not the one in the identifier. That `id` is a tool handle: pass it as task_id, but keep
+it out of your prose. If identifier is empty, link the title instead.
 
 Descriptions and comments are markdown in BOTH directions. You write markdown (add_task/update_task convert it to
 the HTML Vikunja stores) and you read markdown (get_task converts the stored HTML back). So do NOT
@@ -120,20 +122,36 @@ def _progress(t: dict) -> int:
     return min(100, round((t.get("percent_done") or 0) * 100))
 
 
-def _fmt_related(related: object) -> dict:
+def _task_url(task_id: object) -> str:
+    """The task's page in the Vikunja UI, for the user to click."""
+    return f"{load_config().base_url}/tasks/{task_id}"
+
+
+def _related_identifier(rt: dict, parent: dict) -> str:
+    """Vikunja leaves ``identifier`` empty on nested tasks. In the same project it is the parent's
+    with another number; for another project the prefix is unknown, so leave it empty."""
+    if rt.get("identifier"):
+        return rt["identifier"]
+    own, index = parent.get("identifier") or "", str(parent.get("index") or "")
+    if rt.get("index") and index and own.endswith(index) and rt.get("project_id") == parent.get("project_id"):
+        return own[: -len(index)] + str(rt["index"])
+    return ""
+
+
+def _fmt_related(parent: dict) -> dict:
     """Trim ``related_tasks`` to references.
 
     Vikunja nests a WHOLE task under each relation kind — description included, and its own
     ``related_tasks`` besides. Passing that through would put a task's full body (and, here,
     megabyte descriptions) inside every other task that links to it. Keep only enough to name
-    the task and fetch it with get_task. ``identifier`` is usually "" on these nested copies,
-    which is why ``id`` is the reliable handle."""
+    the task, link to it and fetch it with get_task."""
     out: dict[str, list[dict]] = {}
-    for kind, tasks in (related or {}).items():  # type: ignore[union-attr]
+    for kind, tasks in (parent.get("related_tasks") or {}).items():
         refs = [
             {
                 "id": rt.get("id"),
-                "identifier": rt.get("identifier") or "",
+                "identifier": _related_identifier(rt, parent),
+                "url": _task_url(rt.get("id")),
                 "title": rt.get("title"),
                 "done": bool(rt.get("done")),
             }
@@ -158,6 +176,7 @@ def _fmt_task(t: dict) -> dict:
         "id": t.get("id"),
         "index": t.get("index"),
         "identifier": t.get("identifier"),
+        "url": _task_url(t.get("id")),
         "project_id": t.get("project_id"),
         "title": t.get("title"),
         "done": bool(t.get("done")),
@@ -171,7 +190,7 @@ def _fmt_task(t: dict) -> dict:
         # Usernames, not ids: this token cannot resolve a user (GET /user is 401), so an id here
         # would be a handle nothing can look up. username is always set; name is often "".
         "assignees": [a.get("username") or a.get("name") or "" for a in (t.get("assignees") or [])],
-        "related_tasks": _fmt_related(t.get("related_tasks")),
+        "related_tasks": _fmt_related(t),
         # A reminder is EITHER absolute (reminder set, relative_to "") or relative to another date
         # field (relative_to + relative_period seconds, and reminder left at the zero time until
         # Vikunja resolves it). Keep all three or the difference is invisible.
@@ -382,7 +401,7 @@ def get_task(task_id: int) -> dict:
     `project_id` says which project the task is in — useful because this tool takes no project, so
     it is otherwise unknowable from a task id alone. `related_tasks` maps a relation kind
     ("subtask", "parenttask", "related", ...) to task REFERENCES; use each `id` with get_task to
-    read one, since their `identifier` is usually empty. add_relation and remove_relation change it. A `reminder` with `relative_to` set fires
+    read one. Their `identifier` is empty when the task is in another project. add_relation and remove_relation change it. A `reminder` with `relative_to` set fires
     relative to that field (`relative_period` seconds, negative = before) and its `reminder` may be
     "" until Vikunja resolves it; an absolute reminder has `reminder` set and `relative_to` "".
     `repeat_after` is seconds (0 = does not repeat). Empty string means unset for every date."""

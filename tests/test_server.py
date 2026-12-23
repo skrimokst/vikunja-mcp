@@ -184,7 +184,7 @@ def test_fmt_date_passes_real_dates_through():
     assert _fmt_date("2026-07-17T13:09:53+01:00", date_only=True) == "2026-07-17"
 
 
-def test_fmt_related_trims_nested_tasks_to_references():
+def test_fmt_related_trims_nested_tasks_to_references(env):
     """Vikunja nests the WHOLE task under each kind. A 1MB description must not ride along."""
     raw = {
         "subtask": [
@@ -192,15 +192,15 @@ def test_fmt_related_trims_nested_tasks_to_references():
              "description": "x" * 100_000, "related_tasks": {}, "labels": [{"title": "l"}]},
         ]
     }
-    out = _fmt_related(raw)
-    assert out == {"subtask": [{"id": 312, "identifier": "", "title": "child", "done": False}]}
+    out = _fmt_related({"related_tasks": raw})
+    assert out == {"subtask": [{"id": 312, "identifier": "", "url": "https://vk.test/tasks/312", "title": "child", "done": False}]}
     assert "description" not in out["subtask"][0]
 
 
 def test_fmt_related_handles_no_relations():
     assert _fmt_related({}) == {}
-    assert _fmt_related(None) == {}
-    assert _fmt_related({"subtask": []}) == {}  # empty kinds dropped
+    assert _fmt_related({"related_tasks": None}) == {}
+    assert _fmt_related({"related_tasks": {"subtask": []}}) == {}  # empty kinds dropped
 
 
 def _raw(**over) -> dict:
@@ -376,7 +376,7 @@ def test_list_tasks_limit_keeps_the_first_after_sorting(env, monkeypatch):
 
     assert [t["id"] for t in server.list_tasks(project_id=7, limit=2)] == [5, 4]
     assert len(server.list_tasks(project_id=7)) == 5
-    assert server.list_tasks(project_id=7, limit=1) == [{"id": 5, "priority": 5}]  # nothing unset
+    assert server.list_tasks(project_id=7, limit=1) == [{"id": 5, "url": "https://vk.test/tasks/5", "priority": 5}]  # nothing unset
     with pytest.raises(server.VikunjaError, match="limit"):
         server.list_tasks(project_id=7, limit=0)
 
@@ -468,3 +468,20 @@ def test_next_tasks_survives_a_token_without_comments(next_client):
 def test_progress_written_by_others_is_capped():
     assert _fmt_task({"percent_done": 50})["progress"] == 100
     assert _fmt_task({"percent_done": 0.29})["progress"] == 29
+
+
+# --- links ------------------------------------------------------------------
+def test_every_task_has_a_link_built_from_its_global_id(env):
+    env.setenv("VIKUNJA_URL", "https://vk.test/")
+    assert _fmt_task({"id": 816, "index": 33, "identifier": "TEST-33"})["url"] == "https://vk.test/tasks/816"
+
+
+def test_related_tasks_get_a_link_and_an_identifier_when_it_is_known(env):
+    def related(other, **parent):
+        t = {"id": 1, "index": 31, "identifier": "TEST-31", "project_id": 11, "related_tasks": {"subtask": [other]}}
+        return _fmt_task(t | parent)["related_tasks"]["subtask"][0]
+
+    same = related({"id": 312, "index": 32, "identifier": "", "project_id": 11})
+    assert (same["identifier"], same["url"]) == ("TEST-32", "https://vk.test/tasks/312")
+    assert related({"id": 5, "index": 32, "project_id": 11}, identifier="#31")["identifier"] == "#32"
+    assert related({"id": 5, "index": 32, "project_id": 4})["identifier"] == ""  # another project
