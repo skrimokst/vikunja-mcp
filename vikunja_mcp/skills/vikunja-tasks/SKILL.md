@@ -4,7 +4,7 @@ description: >
   Manage tasks in a Vikunja instance: list, view, add, update, complete and
   re-open them. Use whenever the user wants to see or change Vikunja tasks or
   their project backlog: "add a task", "what's next", "what's on my backlog",
-  "list open tasks", "mark HL-42 done", "reopen HL-42", "comment on HL-42",
+  "list open tasks", "mark PROJ-42 done", "reopen PROJ-42", "comment on PROJ-42",
   "set task priority/due date", "add a todo", "file these follow-ups", "vikunja". Covers choosing the
   project, checking the connection, and the task conventions.
 ---
@@ -17,7 +17,7 @@ point them to the Vikunja UI.
 ## When to use Vikunja
 
 Only when the user asks for something that needs it: managing work ("what's next", "list open tasks",
-"add a task", "mark HL-42 done") or setting it up ("initialize Vikunja"). Don't call any tool on your
+"add a task", "mark PROJ-42 done") or setting it up ("initialize Vikunja"). Don't call any tool on your
 own initiative, such as at the start of a session or because you finished work that isn't a Vikunja
 task. Keeping a task up to date while you work on it is part of that request.
 
@@ -100,7 +100,7 @@ hides the total, so say "there are more", not how many.
 
 ## Finding a task
 
-Users refer to tasks by the number the Vikunja UI shows, such as `HL-42`, which is a task's
+Users refer to tasks by the number the Vikunja UI shows, such as `PROJ-42`, which is a task's
 `identifier`. The tools take the global `id`, a **different number**. Call `list_tasks` with
 `search="#42"` (and `include_done=true` if it may be done), check that the `identifier` matches, and
 pass its `id`. If the user gives a bare number, match it to `index` in the project. Never pass a UI
@@ -164,8 +164,8 @@ are attached, so it may already exist.
 **Every time** you name a task to the user, in lists, reports and running text, give its `identifier` as a
 link to its `url`:
 
-- Right: "[HL-42](https://vikunja.example.com/tasks/345) Renew the certificates is blocked."
-- Wrong: "The certificates task is blocked", "HL-42 is blocked", "task 345 is blocked".
+- Right: "[PROJ-42](https://vikunja.example.com/tasks/345) Renew the certificates is blocked."
+- Wrong: "The certificates task is blocked", "PROJ-42 is blocked", "task 345 is blocked".
 
 Use the `url` the tool returned. Don't build it: the number in it is the global `id`, not the `42`. If you
 only know the identifier, find the task first. If `identifier` is empty, link the title. In places that

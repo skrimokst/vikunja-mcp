@@ -80,10 +80,12 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
 - **Project 11 is the test project**: live checks may create and change anything there.
 - **Only when asked**: nothing calls Vikunja on its own initiative, but a task the user asked to work on is
   kept up to date without asking (progress, comments). Completing needs the user's word or a project rule.
+- **Nothing personal in the repo**: no names of the operator's other repos, projects, hosts, labels or paths,
+  in files or commit messages. Use made-up examples (`PROJ-42`, `vikunja.example.com`).
 - **Write-only**: never add a delete tool. The only approved `DELETE` calls unlink: a label from a task
   (`update_task`'s `remove_labels`) and two tasks from each other (`remove_relation`).
-- **Match labels by name, never by id.** The real instance has hundreds of labels sharing a few names,
-  left by an old bug, so an id finds only one of the copies.
+- **Match labels by name, never by id.** Vikunja allows several labels with the same name (versions
+  before 0.3.0 created them by mistake), so an id finds only one of the copies.
 - **Claude Code and Claude Desktop both count**: skills, `INSTRUCTIONS` and error text must work in
   each. Desktop has no launching shell and no repo settings, so say which app a step is for.
 - **Every tool gets `annotations`** (`READ`, `CHANGE` or `OVERWRITE` in `server.py`), so clients can tell

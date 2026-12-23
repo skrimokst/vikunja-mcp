@@ -6,9 +6,9 @@ further down. Upgrade every machine first, or an old server goes on making copie
     uv run python scripts/merge_duplicate_labels.py --url https://vikunja.example.com            # shows the plan
     uv run python scripts/merge_duplicate_labels.py --url https://vikunja.example.com --apply    # does it
 
-Add --split-commas to also split names such as "infra,security", which are several labels saved as one:
+Add --split-commas to also split names such as "bug,ui", which are several labels saved as one:
 every task that has it gets the separate labels, and then the combined one is deleted. If a part is a
-variant of a label you already have, name the one to use: --use foundations=foundation
+variant of a label you already have, name the one to use: --use bugs=bug
 
 Without --apply it only reads. With it, for each name (ignoring case) it keeps the copy that most
 tasks use, puts that one on every task that has another copy, checks that it is there, and only then

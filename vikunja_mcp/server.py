@@ -50,7 +50,7 @@ Every other tool takes a task_id and no project: a task id is global, and identi
 its own.
 
 ALWAYS name a task to the user by its `identifier` (the per-project ref the Vikunja UI shows, e.g.
-"HL-12"), as a link to its `url`: [HL-12](https://…/tasks/345). Add the title when it helps, but never
+"PROJ-12"), as a link to its `url`: [PROJ-12](https://…/tasks/345). Add the title when it helps, but never
 give the title alone. Take the `url` from the tool result; do not build it, because the number in it is
 the global `id`, not the one in the identifier. That `id` is a tool handle: pass it as task_id, but keep
 it out of your prose. If identifier is empty, link the title instead.
@@ -166,7 +166,7 @@ def _fmt_task(t: dict) -> dict:
     """Trim a raw Vikunja task to the fields worth returning.
 
     ``id`` is global and is what every tool's ``task_id`` takes. ``index``/``identifier`` are the
-    per-project number the UI shows (e.g. 12 / "HL-12") — display only; they are NOT interchangeable
+    per-project number the UI shows (e.g. 12 / "PROJ-12") — display only; they are NOT interchangeable
     with ``id`` and passing one as ``task_id`` silently addresses a different task.
 
     Everything here is already in the payload Vikunja sends, so none of it costs an extra request.
@@ -272,7 +272,7 @@ def list_tasks(
 
     Narrow the list with any of these; a task must meet all of them:
       - search: text in the title or description, ignoring case. It matches the exact phrase, so
-        prefer one distinctive word. "#12" finds the task with UI number 12 (e.g. HL-12); check
+        prefer one distinctive word. "#12" finds the task with UI number 12 (e.g. PROJ-12); check
         the `identifier` of what comes back.
       - labels: label names, ignoring case. The task must have every one.
       - min_priority: 1..5, that priority or higher.
@@ -391,7 +391,7 @@ def get_task(task_id: int) -> dict:
     for things markdown has no syntax for: keep them as they are when you write the text back.
 
     task_id is the `id` field, NOT the `index`/`identifier` shown in the UI. To act on a task the
-    user named by its UI number (e.g. "HL-12"), call list_tasks with search="#12" (and include_done=true if
+    user named by its UI number (e.g. "PROJ-12"), call list_tasks with search="#12" (and include_done=true if
     it may be done), match on identifier, then pass that task's `id` here.
 
     Fields that are READ-ONLY here — no tool writes them, so report them, do not promise to change
