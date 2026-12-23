@@ -29,6 +29,13 @@ In Claude Desktop it goes in this extension's settings. In Claude Code it goes i
 launch Claude from, never in config: relay the prompt-for-it command in that error verbatim — never
 tell them to type the token inline, which would leak it to shell history.
 
+Call these tools only when the user asks for something that needs them: managing work ("what's next",
+"list open tasks", "add a task") or setting Vikunja up. Never on your own initiative, such as at the
+start of a session. Before the first use in a session, run check_connection once.
+
+Mark a task done only when the user says so, or when the project's instructions say when to. If
+neither is clear, ask the user to decide for this task or to give a rule for the project.
+
 A default project is often deliberately NOT set, because one machine works across several projects.
 So list_tasks and add_task take a project_id, which overrides any default. If a tool says it needs a
 project, ASK the user which Vikunja project to use (prefer the numeric project id) and pass it as
@@ -224,6 +231,7 @@ def list_tasks(
     labels: list[str] | None = None,
     min_priority: int | None = None,
     due_before: str | None = None,
+    limit: int | None = None,
 ) -> list[dict]:
     """List tasks in a Vikunja project (open only unless include_done=true).
 
@@ -236,9 +244,14 @@ def list_tasks(
       - due_before: `yyyy-MM-dd`, due earlier than that day; today's date gives overdue tasks.
         Tasks without a due date are left out.
 
+    limit returns only the first so many after sorting. The result does not say that it was cut, so
+    ask for more than you will show: getting them means that there are more.
+
     Uses VIKUNJA_PROJECT_ID/VIKUNJA_PROJECT when project_id is omitted. Sorted open-first,
     then priority (high first), then id. Returns the same fields as get_task EXCEPT
     `description` — list a project to find tasks, then get_task the one you want to read."""
+    if limit is not None and limit < 1:
+        raise VikunjaError("limit must be 1 or more")
     cfg = load_config()
     _require_ready(cfg)
     with _client(cfg) as c:
@@ -254,7 +267,7 @@ def list_tasks(
     if not include_done:
         tasks = [t for t in tasks if not t.get("done")]
     tasks.sort(key=lambda t: (bool(t.get("done")), -(t.get("priority") or 0), t.get("id") or 0))
-    return [_fmt_task(t) for t in tasks]
+    return [_fmt_task(t) for t in tasks[:limit]]
 
 
 @mcp.tool(annotations=READ)
@@ -391,7 +404,9 @@ def list_labels(search: str | None = None) -> list[str]:
 
 @mcp.tool(annotations=CHANGE)
 def complete_task(task_id: int) -> dict:
-    """Mark a task done. Returns the updated task."""
+    """Mark a task done. Returns the updated task.
+
+    Only when the user asks for it, or the project's own instructions say when to. Otherwise ask."""
     cfg = load_config()
     _require_ready(cfg)
     with _client(cfg) as c:

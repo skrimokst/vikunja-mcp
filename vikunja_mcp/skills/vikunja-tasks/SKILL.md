@@ -3,8 +3,8 @@ name: vikunja-tasks
 description: >
   Manage tasks in a Vikunja instance: list, view, add, update, complete and
   re-open them. Use whenever the user wants to see or change Vikunja tasks or
-  their project backlog: "add a task", "what's on my backlog", "list open
-  tasks", "mark HL-42 done", "reopen HL-42", "comment on HL-42",
+  their project backlog: "add a task", "what's next", "what's on my backlog",
+  "list open tasks", "mark HL-42 done", "reopen HL-42", "comment on HL-42",
   "set task priority/due date", "add a todo", "file these follow-ups", "vikunja". Covers choosing the
   project, checking the connection, and the task conventions.
 ---
@@ -15,7 +15,13 @@ Use this server's tools: `check_connection`, `list_tasks`, `get_task`, `add_task
 `complete_task`, `reopen_task`, `list_labels`, `add_relation`, `remove_relation`, `list_comments`, `add_comment`, `edit_comment`. They are **write-only: there is no delete, by design**. If the user
 wants a task deleted, say so and point them to the Vikunja UI.
 
-## Startup: run this once per conversation, before anything else
+## When to use Vikunja
+
+Only when the user asks for something that needs it: managing work ("what's next", "list open tasks",
+"add a task", "mark HL-42 done") or setting it up ("initialize Vikunja"). Don't call any tool on your
+own initiative, such as at the start of a session or because you finished some work.
+
+## Startup: once per session, at the first such request
 
 Go in order and stop at the first blocker; don't retry blindly.
 
@@ -69,9 +75,23 @@ Call `check_connection`, with the `project_id` if you have one.
 
 ### 3. Do what was asked
 
-If the user came with a specific request, do it. Otherwise show the open tasks from `list_tasks` as
-the starting view, then follow their direction on count, sorting and filters ("top 5 by priority",
-"include done", "only security-labelled").
+If the request was only to set Vikunja up, say that it is ready and stop. Don't list tasks.
+
+## Showing tasks
+
+When the user asks for tasks without being more specific ("what's next", "list open tasks"), start with
+what is urgent or overdue:
+
+1. Call `list_tasks` twice, each with `limit=7`: once with `min_priority=4`, once with `due_before` set
+   to today's date.
+2. Merge the two, without repeats, and show **at most 5**: overdue first, then by priority. Give each
+   one's `identifier`, title, priority and due date.
+3. If you got more than you show, say that there are more with this filter, and offer them.
+4. If nothing is urgent or overdue, say so and offer the other open tasks.
+
+When the user is more specific ("only security", "top 10", "include done"), use the filter and the count
+they gave. Without a count, get 7 and show 5 in the same way. The limit of 7 doesn't tell you the total,
+so say "there are more", not how many.
 
 ## Finding a task
 
@@ -105,6 +125,10 @@ distinctive word, and try another before saying that a task doesn't exist.
 - **Relations** (`add_relation`) link existing tasks. With `subtask`, the *other* task becomes the
   subtask; with `blocking`, the first task blocks the other. If the
   direction isn't clear from the request, ask. `remove_relation` unlinks them again.
+- **Completing** a task follows the project's own workflow. Mark it done only if the user says so, or if
+  the project's instructions (`CLAUDE.md` in Claude Code, the project instructions in Claude Desktop)
+  say when to. If neither is clear, ask the user to decide for this task, or to give a rule that you
+  can offer to write down there.
 - **Updates** change only the fields you pass.
 - Never put passwords, tokens or keys in a task.
 

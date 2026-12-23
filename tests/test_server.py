@@ -355,3 +355,25 @@ def test_unknown_relation_kind_is_refused_with_the_valid_ones(env):
 
     assert result.is_error
     assert "parenttask" in result.content[0].text
+
+
+def test_list_tasks_limit_keeps_the_first_after_sorting(env, monkeypatch):
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def resolve_project_id(self, project):
+            return project
+
+        def get_project_tasks(self, pid, **kwargs):
+            return [{"id": i, "priority": i} for i in range(1, 6)]
+
+    monkeypatch.setattr(server, "_client", lambda cfg: FakeClient())
+
+    assert [t["id"] for t in server.list_tasks(project_id=7, limit=2)] == [5, 4]
+    assert len(server.list_tasks(project_id=7)) == 5
+    with pytest.raises(server.VikunjaError, match="limit"):
+        server.list_tasks(project_id=7, limit=0)
