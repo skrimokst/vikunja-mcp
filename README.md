@@ -24,7 +24,7 @@ launches the server on demand). You need three things:
    ```
 2. **An MCP client** to register the server with — Claude Code or Claude Desktop.
 3. **A Vikunja `service`-account API token** (scoped minimally: task read/create/update,
-   project-views + view-tasks read, label read/create) plus your instance URL. With a **project ID**
+   task read-all for listing, label read/create) plus your instance URL. With a **project ID**
    the token needs no 'read all projects' scope. Share the target project with that account.
 
 The first install (`uv tool install` or `uv sync`) needs network access — `uv` fetches a matching

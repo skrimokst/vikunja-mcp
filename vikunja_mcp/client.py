@@ -1,7 +1,7 @@
 """Thin Vikunja REST client — only the endpoints the task tools need.
 
 Write-only by design: no delete. The quirks this handles, each forced by Vikunja's API:
-view-based paginated fetch, label create-then-attach, read-modify-write updates, date
+paginated fetch, label create-then-attach, read-modify-write updates, date
 coercion, and converting descriptions to the HTML Vikunja stores (see ``markup.py``).
 """
 
@@ -37,35 +37,6 @@ def to_vk_date(d: str | None) -> str | None:
     if _DATE_RE.match(d):
         return f"{d}T00:00:00Z"
     return d
-
-
-def _pick_view(views: list[dict], project_id: int, include_done: bool) -> int:
-    """Choose a view that shows every task asked for.
-
-    A view's own filter always applies and cannot be switched off, so a filtered view would leave
-    tasks out without a word. Vikunja's default List view has the filter ``done = false``, which is
-    just right for open tasks. Kanban views return columns, not tasks."""
-
-    def rank(view: dict) -> int | None:
-        spec = view.get("filter") or {}
-        if isinstance(spec, str):  # older Vikunja versions
-            spec = {"filter": spec}
-        query = re.sub(r"\s", "", str(spec.get("filter") or ""))
-        if view.get("view_kind") == "kanban" or spec.get("s") or query not in ("", "done=false"):
-            return None
-        if query:
-            return None if include_done else 0
-        # Unfiltered. If the server reports no filters at all, List is the one that may hide done tasks.
-        return 2 if (view.get("view_kind") == "list") == include_done else 1
-
-    usable = [(r, i) for i, v in enumerate(views) if (r := rank(v)) is not None]
-    if not usable:
-        raise VikunjaError(
-            f"project {project_id} has no view that shows all its {'' if include_done else 'open '}tasks: every "
-            "list, table and gantt view has a filter, so the result would silently miss some. Ask the user to "
-            "add a Table view without a filter to that project in Vikunja."
-        )
-    return int(views[min(usable)[1]]["id"])
 
 
 def check_priority(priority: int | None) -> None:
@@ -124,7 +95,7 @@ class VikunjaClient:
         r = self._send(method, path, params=params, json=json)
         return r.json() if r.content else None
 
-    def _get_all(self, path: str) -> list[dict]:
+    def _get_all(self, path: str, **params: Any) -> list[dict]:
         """GET every page of a list, without duplicates.
 
         Vikunja silently caps ``per_page`` at a server setting (50 by default), so a "short" page
@@ -133,7 +104,7 @@ class VikunjaClient:
         found: dict[Any, dict] = {}
         page = 1
         while True:
-            r = self._send("GET", path, params={"page": page, "per_page": 50})
+            r = self._send("GET", path, params={**params, "page": page, "per_page": 50})
             new = [x for x in (r.json() if r.content else None) or [] if x and x.get("id") not in found]
             found.update((x.get("id"), x) for x in new)
             total = r.headers.get("x-pagination-total-pages", "")
@@ -172,12 +143,26 @@ class VikunjaClient:
         )
 
     # --- tasks: read ---------------------------------------------------------
+    def _project_tasks(self, project_id: int, fetch, **params: Any) -> Any:
+        """Read ``/projects/{id}/tasks``: the one route no view is involved in. (A view's own filter
+        always applies, so going through one can leave tasks out without a word.)"""
+        try:
+            return fetch(f"/projects/{project_id}/tasks", **params)
+        except VikunjaError as e:
+            if e.status not in (401, 403):
+                raise
+            raise VikunjaError(
+                f"{e}. Either the token is invalid or expired, or it lacks the 'read all' permission for "
+                f"tasks, or project {project_id} is not shared with the token's account.",
+                status=e.status,
+            ) from e
+
     def get_project_tasks(self, project_id: int, include_done: bool = False) -> list[dict]:
-        """Every task of a project, via one of its VIEW endpoints (the legacy /projects/{id}/tasks
-        is unreliable in Vikunja 2.x). Without include_done, done tasks may or may not be included."""
-        views = self._request("GET", f"/projects/{project_id}/views") or []
-        view_id = _pick_view(views, project_id, include_done)
-        return self._get_all(f"/projects/{project_id}/views/{view_id}/tasks")
+        """Every task of a project. Sorted by id, so that the order cannot shift between pages."""
+        params = {"sort_by": "id", "order_by": "asc"}
+        if not include_done:
+            params["filter"] = "done = false"
+        return self._project_tasks(project_id, self._get_all, **params)
 
     def get_task(self, task_id: int) -> dict:
         return self._request("GET", f"/tasks/{task_id}")
@@ -286,13 +271,5 @@ class VikunjaClient:
     def probe(self, project: int | str | None) -> dict:
         """Resolve the project and do a task READ (same calls `list` makes) to prove access."""
         pid = self.resolve_project_id(project)
-        views = self._request("GET", f"/projects/{pid}/views") or []
-        if views:
-            vid = views[0].get("id")
-            if vid is not None:
-                self._request(
-                    "GET",
-                    f"/projects/{pid}/views/{vid}/tasks",
-                    params={"page": 1, "per_page": 1},
-                )
+        self._project_tasks(pid, lambda path: self._request("GET", path, params={"per_page": 1}))
         return {"project_id": pid}

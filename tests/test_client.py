@@ -13,7 +13,6 @@ import pytest
 from vikunja_mcp.client import (
     VikunjaClient,
     VikunjaError,
-    _pick_view,
     check_priority,
     to_vk_date,
 )
@@ -112,16 +111,14 @@ def test_resolve_project_not_found():
         make_client(handler).resolve_project_id("missing")
 
 
-# --- task fetch: view selection, pagination, dedupe -------------------------
+# --- task fetch: pagination, dedupe, permissions ----------------------------
 def test_get_project_tasks_pagination_and_dedupe():
     seen_pages = []
     two_pages = {"x-pagination-total-pages": "2"}
 
     def handler(req):
         p = req.url.path
-        if p == "/api/v1/projects/7/views":
-            return httpx.Response(200, json=[{"id": 11, "view_kind": "list"}, {"id": 12, "view_kind": "table"}])
-        if p == "/api/v1/projects/7/views/11/tasks":
+        if p == "/api/v1/projects/7/tasks":
             page = int(req.url.params.get("page"))
             seen_pages.append(page)
             if page == 1:
@@ -137,17 +134,27 @@ def test_get_project_tasks_pagination_and_dedupe():
     assert seen_pages == [1, 2]  # stopped at the page count from the header
 
 
-def test_include_done_uses_table_view():
+def test_done_tasks_are_filtered_out_unless_asked_for():
+    filters = []
+
     def handler(req):
-        p = req.url.path
-        if p == "/api/v1/projects/7/views":
-            return httpx.Response(200, json=[{"id": 11, "view_kind": "list"}, {"id": 12, "view_kind": "table"}])
-        if p == "/api/v1/projects/7/views/12/tasks":
-            return httpx.Response(200, json=[{"id": 1, "done": True}])
-        raise AssertionError(f"unexpected {p}")
+        assert req.url.path == "/api/v1/projects/7/tasks"  # never through a view, whose filter would apply
+        filters.append(req.url.params.get("filter"))
+        return paged(req, [{"id": 1}])
 
     c = make_client(handler)
-    assert [t["id"] for t in c.get_project_tasks(7, include_done=True)] == [1]
+    c.get_project_tasks(7)
+    c.get_project_tasks(7, include_done=True)
+    assert filters == ["done = false", None]
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_refused_listing_names_the_missing_permission(status):
+    c = make_client(lambda req: httpx.Response(status, json={"message": "no"}))
+    for read in (c.get_project_tasks, c.probe):
+        with pytest.raises(VikunjaError, match="'read all' permission for tasks") as e:
+            read(7)
+        assert e.value.status == status
 
 
 # --- writes -----------------------------------------------------------------
@@ -385,33 +392,3 @@ def test_projects_beyond_the_first_page_are_found():
     assert len(c.list_projects()) == 120
     assert c.resolve_project_id("P110") == 110
 
-
-# --- choosing a view --------------------------------------------------------
-
-
-OPEN_LIST = {"id": 1, "view_kind": "list", "filter": {"filter": "done = false"}}
-GANTT = {"id": 2, "view_kind": "gantt", "filter": None}
-TABLE = {"id": 3, "view_kind": "table", "filter": {"filter": ""}}
-KANBAN = {"id": 4, "view_kind": "kanban", "filter": None}
-URGENT = {"id": 5, "view_kind": "table", "filter": {"filter": "priority >= 4"}}
-
-
-@pytest.mark.parametrize(
-    "views, include_done, expected",
-    [
-        ([OPEN_LIST, GANTT, TABLE, KANBAN], False, 1),
-        ([OPEN_LIST, GANTT, TABLE, KANBAN], True, 2),
-        ([OPEN_LIST, KANBAN, GANTT], True, 2),  # no table view: used to fall back to the open-only list
-        ([URGENT, KANBAN, TABLE], False, 3),
-        ([{"id": 6, "view_kind": "list", "filter": "done = false"}, TABLE], True, 3),
-        ([{"id": 7, "view_kind": "list"}], True, 7),
-    ],
-)
-def test_pick_view_never_uses_one_that_hides_tasks(views, include_done, expected):
-    assert _pick_view(views, 7, include_done) == expected
-
-
-@pytest.mark.parametrize("views, include_done", [([OPEN_LIST, KANBAN], True), ([URGENT, KANBAN], False), ([], False)])
-def test_pick_view_fails_loudly_when_every_view_hides_tasks(views, include_done):
-    with pytest.raises(VikunjaError, match="without a filter"):
-        _pick_view(views, 7, include_done)
