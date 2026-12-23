@@ -285,15 +285,18 @@ In Claude Code (2.1.331 or later) it appears as `vikunja:vikunja-tasks`; you can
 registered at **user or local scope**, not from a project `.mcp.json`. Clients without skills support
 ignore them, and the tools work as before.
 
-**Claude Desktop** runs the same server and tools, but we have not confirmed that it loads skills
-from a locally installed extension. If `vikunja-tasks` doesn't appear there, zip the skill folder and
-upload it in Desktop's skill settings:
+**Claude Desktop** runs the same server and tools, but does not appear to load skills from a locally
+installed extension: Anthropic documents skills over stdio for Claude Code only, and for connectors in
+the chat apps. Upload the skill yourself instead. Zip its folder:
 
 ```powershell
 Compress-Archive vikunja_mcp\skills\vikunja-tasks dist\vikunja-tasks-skill.zip -Force
 ```
 
-An uploaded copy doesn't update with the server, so upload it again when the skill changes.
+Then in Desktop open **Customize → Skills** (or **Plugins**), select **Add → Upload skill** (or **Upload
+plugin**), choose the zip and turn the skill on. Code execution must be enabled in **Settings →
+Capabilities**. An uploaded copy doesn't update with the server: when the skill changes, delete it and
+upload the new one.
 
 To add one, create `vikunja_mcp/skills/<name>/SKILL.md` with `name` (matching the folder) and
 `description` in its frontmatter.

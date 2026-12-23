@@ -11,7 +11,7 @@ description: >
 
 # Vikunja task management
 
-Use this server's tools. **There is no delete, by design**: if the user wants a task deleted, say so and
+Use the tools of the Vikunja MCP server (`vikunja-mcp`). **There is no delete, by design**: if the user wants a task deleted, say so and
 point them to the Vikunja UI.
 
 ## When to use Vikunja
