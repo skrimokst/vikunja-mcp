@@ -377,3 +377,9 @@ def test_new_label_named_twice_is_created_once():
 
     make_client(handler)._attach_labels(42, ["New", "new"])
     assert created == ["New"]
+
+
+def test_projects_beyond_the_first_page_are_found():
+    c = make_client(lambda req: paged(req, [{"id": i, "title": f"p{i}"} for i in range(1, 121)]))
+    assert len(c.list_projects()) == 120
+    assert c.resolve_project_id("P110") == 110

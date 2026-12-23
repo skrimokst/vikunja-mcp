@@ -121,7 +121,7 @@ class VikunjaClient:
         ``check_connection``'s no-project discovery path (prove the token + list what to pass as
         project_id), so a token scoped only to specific projects still works everywhere else and
         simply gets a 403 here, which ``check_connection`` turns into 'pass a project_id instead'."""
-        projects = self._request("GET", "/projects") or []
+        projects = self._get_all("/projects")
         return [{"id": int(p["id"]), "title": str(p.get("title", ""))} for p in projects if p.get("id")]
 
     def resolve_project_id(self, project: int | str | None) -> int:
@@ -130,7 +130,7 @@ class VikunjaClient:
         if isinstance(project, int) and project > 0:
             return project
         if isinstance(project, str) and project.strip():
-            projects = self._request("GET", "/projects") or []
+            projects = self._get_all("/projects")
             for p in projects:
                 if str(p.get("title", "")).lower() == project.strip().lower():
                     return int(p["id"])
