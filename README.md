@@ -279,7 +279,8 @@ The server also ships skills: workflow instructions that a client loads only whe
 | `vikunja-tasks` | the day-to-day workflow: picks (and offers to save) the repo's project, checks the connection, lists the backlog, and applies the conventions for finding, adding and updating tasks |
 
 In Claude Code (2.1.331 or later) it appears as `vikunja:vikunja-tasks`; you can also just ask, e.g.
-"what's on my backlog?". It is the MCP version of the script-based `vikunja-tasks` skill. Claude Code reportedly loads skills only from servers
+"what's on my backlog?". It replaces the script-based
+`vikunja-tasks` skill from `claude-skills`: uninstall that one, or both answer the same requests. Claude Code reportedly loads skills only from servers
 registered at **user or local scope**, not from a project `.mcp.json`. Clients without skills support
 ignore them, and the tools work as before.
 
