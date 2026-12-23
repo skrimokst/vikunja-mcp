@@ -72,7 +72,7 @@ Two things to get right when installing/upgrading from the remote:
 …or from a wheel you build yourself, if you'd rather not reach the remote to install or update:
 
 ```bash
-uv build                                                          # -> dist/vikunja_mcp-<ver>-py3-none-any.whl
+uv run python scripts/build_packages.py                           # everything, into dist/ (or just the wheel: uv build)
 uv tool install ./dist/vikunja_mcp-<ver>-py3-none-any.whl
 uv tool install --reinstall ./dist/vikunja_mcp-<newver>-py3-none-any.whl   # update later
 ```
@@ -172,8 +172,8 @@ Claude **Desktop** (and **cowork** in *local* mode, which shares Desktop's confi
 `claude mcp add`; it installs an **MCP bundle**. A ready-to-build manifest lives in
 [`packaging/mcpb/`](packaging/mcpb/) — see its README for the full build + install steps. In short:
 
-- Build the `.mcpb` with Anthropic's official **[`@anthropic-ai/mcpb`](https://www.npmjs.com/package/@anthropic-ai/mcpb)**
-  CLI (`mcpb validate` + `mcpb pack`), so the manifest is schema-checked — not a hand-zipped archive.
+- Build it with `uv run python scripts/build_packages.py`, which writes `dist/vikunja-mcp.mcpb` and the
+  [skill](#skills) zip beside it. It needs Node for Anthropic's official packer.
 - Drag it onto **Settings → Desktop app → Extensions → Manage** (**Settings → Extensions** in some versions). It prompts for the URL and token at install; the token
   field is `sensitive`, so Desktop keeps it in the **OS keychain** and injects it at launch. This is
   the one place the token model differs from the CLI — Desktop has no launching shell to inherit it
@@ -272,6 +272,14 @@ so a description can grow far past what one call could carry. **Split on block b
 chunk is converted as standalone markdown, so a chunk cut mid-block (half a code fence, a split
 table) converts wrongly and the next chunk cannot repair it.
 
+**Updating Desktop later:**
+
+| What changed | What to do |
+| --- | --- |
+| the server (tools, fixes) | quit Desktop, `uv tool upgrade vikunja-mcp`, start it again. The extension starts whatever is installed |
+| the extension's own settings (`packaging/mcpb/manifest.json`) | install the new `.mcpb`. Rare |
+| a skill | delete the uploaded copy and upload the new zip |
+
 ## Skills
 
 The server also ships skills: workflow instructions that a client loads only when they are needed.
@@ -287,13 +295,8 @@ ignore them, and the tools work as before.
 
 **Claude Desktop** runs the same server and tools, but does not appear to load skills from a locally
 installed extension: Anthropic documents skills over stdio for Claude Code only, and for connectors in
-the chat apps. Upload the skill yourself instead. Zip its folder:
-
-```powershell
-Compress-Archive vikunja_mcp\skills\vikunja-tasks dist\vikunja-tasks-skill.zip -Force
-```
-
-Then in Desktop open **Customize → Skills** (or **Plugins**), select **Add → Upload skill** (or **Upload
+the chat apps. Upload the skill yourself instead: build
+`dist/vikunja-tasks-skill.zip` with `uv run python scripts/build_packages.py`, then in Desktop open **Customize → Skills** (or **Plugins**), select **Add → Upload skill** (or **Upload
 plugin**), choose the zip and turn the skill on. Code execution must be enabled in **Settings →
 Capabilities**. An uploaded copy doesn't update with the server: when the skill changes, delete it and
 upload the new one.

@@ -9,6 +9,9 @@ Thumbs.db
 .DS_Store
 *.swp
 
+# Built packages (scripts/build_packages.py)
+dist/
+
 # Built MCP bundles — a local build artifact (may carry a machine-specific launcher path); never commit
 *.mcpb
 

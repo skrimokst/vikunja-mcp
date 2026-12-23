@@ -17,20 +17,16 @@ project's token rule on a client that can't use the shell-env approach.
 Prereqs: the `vikunja-mcp` launcher on `PATH` (`uv tool install …`, then `uv tool update-shell`, then
 relaunch) and Node, for the official packer.
 
+From the repo root:
+
 ```bash
-npm install -g @anthropic-ai/mcpb           # Anthropic's official MCP-bundle CLI
-mcpb validate manifest.json                 # schema-check against the CLI's shipped manifest schema
-mcpb pack . vikunja-mcp.mcpb                 # writes vikunja-mcp.mcpb into this folder
+uv run python scripts/build_packages.py     # -> dist/vikunja-mcp.mcpb, next to the wheel and the skill zip
 ```
 
-The bundle is written **here, next to the manifest**. `*.mcpb` is gitignored (at the repo root), so
-this build artifact stays local and is never committed — drag it straight into Claude Desktop (below)
-from wherever it landed.
-
-**Always build with `mcpb pack`, never a hand-rolled zip.** `pack` validates the manifest against the
-schema the CLI ships before archiving, so a bad manifest fails loudly instead of installing broken.
-(An `.mcpb` *is* just a zip, but hand-zipping skips that check.) `.mcpbignore` keeps this directory's
-`README.md` out of the archive, so the bundle is just `manifest.json`.
+`dist/` is gitignored, so nothing built is ever committed. The script runs Anthropic's official
+`@anthropic-ai/mcpb` CLI through `npx`: `validate`, then `pack`. **Never zip the bundle by hand**: an
+`.mcpb` is just a zip, but the CLI checks the manifest first, so a bad one fails here instead of
+installing broken. `.mcpbignore` keeps this directory's `README.md` out of the bundle.
 
 ## Install
 
@@ -45,7 +41,7 @@ with Desktop's own program, which is reported to bring up the install dialog:
 
 ```powershell
 $app = (Get-AppxPackage *Claude*).InstallLocation
-& "$app\app\claude.exe" (Resolve-Path .\vikunja-mcp.mcpb).Path
+& "$app\app\claude.exe" (Resolve-Path dist\vikunja-mcp.mcpb).Path   # from the repo root
 ```
 
 The server also ships a skill; see [Skills](../../README.md#skills) for getting it into Desktop.
