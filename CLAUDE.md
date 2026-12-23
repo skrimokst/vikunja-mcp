@@ -74,8 +74,8 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
 - **Never list tasks through a view.** A view's own filter always applies, so tasks go missing silently.
   `/projects/{id}/tasks` was once avoided as returning a partial subset; checked on 2.9.1, it is complete.
 - **Project 11 is the test project**: live checks may create and change anything there.
-- **Write-only**: never add a delete tool. Taking a label off a task (`update_task`'s `remove_labels`)
-  is the one approved `DELETE` call: the label itself stays.
+- **Write-only**: never add a delete tool. The only approved `DELETE` calls unlink: a label from a task
+  (`update_task`'s `remove_labels`) and two tasks from each other (`remove_relation`).
 - **Match labels by name, never by id.** The real instance has hundreds of labels sharing a few names,
   left by an old bug, so an id finds only one of the copies.
 - **Claude Code and Claude Desktop both count**: skills, `INSTRUCTIONS` and error text must work in

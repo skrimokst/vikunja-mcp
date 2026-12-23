@@ -24,7 +24,7 @@ launches the server on demand). You need three things:
    ```
 2. **An MCP client** to register the server with — Claude Code or Claude Desktop.
 3. **A Vikunja `service`-account API token** (scoped minimally: task read/create/update,
-   task read-all for listing, label read/create, adding and removing labels on tasks, relation create, and for comments read-all/create/update) plus your instance URL. With a **project ID**
+   task read-all for listing, label read/create, adding and removing labels on tasks, relation create/delete, and for comments read-all/create/update) plus your instance URL. With a **project ID**
    the token needs no 'read all projects' scope. Share the target project with that account.
 
 The first install (`uv tool install` or `uv sync`) needs network access — `uv` fetches a matching
@@ -193,6 +193,7 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | `list_labels(search?)` | names of the existing labels, to reuse instead of creating near-duplicates |
 | `complete_task(task_id)` / `reopen_task(task_id)` | mark done / not done |
 | `add_relation(task_id, kind, other_task_id)` | relate two tasks: `subtask`, `parenttask`, `blocking`, `blocked`, `precedes`, `follows`, `duplicateof`, `duplicates`, `related`. Vikunja adds the inverse |
+| `remove_relation(task_id, kind, other_task_id)` | unlink two tasks; both tasks stay |
 | `list_comments(task_id)` | a task's comments, oldest first (markdown) |
 | `add_comment(task_id, comment)` | add one (markdown), posted as the token's account |
 | `edit_comment(task_id, comment_id, comment)` | replace the text of a comment the token's account wrote |
@@ -219,7 +220,7 @@ Everything above rides in the payload Vikunja already sends, so none of it costs
 with nothing in it for a caller. Unset dates arrive as `0001-01-01T00:00:00Z` and are normalized to
 `""`, so nothing renders a year-1 timestamp as real.
 
-Only `title`/`description`/`priority`/`due`/`labels`, done and relations (add only) are **writable**; the
+Only `title`/`description`/`priority`/`due`/`labels`, done and relations are **writable**; the
 rest are reported as-is.
 `assignees` are usernames rather than ids because a project-scoped token gets **401 on `GET /user`**
 — it can read the assignees embedded in a task, but cannot look a user up, so an id would be a

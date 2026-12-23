@@ -277,7 +277,7 @@ def get_task(task_id: int) -> dict:
     `project_id` says which project the task is in — useful because this tool takes no project, so
     it is otherwise unknowable from a task id alone. `related_tasks` maps a relation kind
     ("subtask", "parenttask", "related", ...) to task REFERENCES; use each `id` with get_task to
-    read one, since their `identifier` is usually empty. add_relation adds to it. A `reminder` with `relative_to` set fires
+    read one, since their `identifier` is usually empty. add_relation and remove_relation change it. A `reminder` with `relative_to` set fires
     relative to that field (`relative_period` seconds, negative = before) and its `reminder` may be
     "" until Vikunja resolves it; an absolute reminder has `reminder` set and `relative_to` "".
     `repeat_after` is seconds (0 = does not repeat). Empty string means unset for every date."""
@@ -424,11 +424,23 @@ def add_relation(task_id: int, kind: RelationKind, other_task_id: int) -> dict:
       - duplicateof: task_id is a duplicate of the other. duplicates: the other way round.
       - related: no direction.
     Vikunja adds the inverse to the other task itself, so make one call per pair. Both ids are global
-    `id`s, not UI numbers. No tool removes a relation, so make sure of the direction first."""
+    `id`s, not UI numbers. remove_relation undoes it."""
     cfg = load_config()
     _require_ready(cfg)
     with _client(cfg) as c:
         return _fmt_task(c.add_relation(task_id, kind, other_task_id))
+
+
+@mcp.tool(annotations=CHANGE)
+def remove_relation(task_id: int, kind: RelationKind, other_task_id: int) -> dict:
+    """Unlink two tasks; both tasks stay. Returns the task `task_id`, with the relations it has left.
+
+    `kind` is the one get_task shows under related_tasks for task_id, and `other_task_id` is the `id`
+    listed there. Vikunja removes the inverse from the other task itself."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        return _fmt_task(c.remove_relation(task_id, kind, other_task_id))
 
 
 def _fmt_comment(x: dict) -> dict:

@@ -1,6 +1,6 @@
 """Thin Vikunja REST client — only the endpoints the task tools need.
 
-Write-only by design: no delete (taking a label off a task keeps the label). The quirks this handles, each forced by Vikunja's API:
+Write-only by design: no delete (taking off a label or a relation keeps the label and both tasks). The quirks this handles, each forced by Vikunja's API:
 paginated fetch, label create-then-attach, read-modify-write updates, date
 coercion, and converting descriptions to the HTML Vikunja stores (see ``markup.py``).
 """
@@ -350,6 +350,11 @@ class VikunjaClient:
         """Relate two tasks and return the first. Vikunja adds the inverse to the other task."""
         body = {"other_task_id": other_task_id, "relation_kind": kind}
         self._request("PUT", f"/tasks/{task_id}/relations", json=body)
+        return self.get_task(task_id)
+
+    def remove_relation(self, task_id: int, kind: str, other_task_id: int) -> dict:
+        """Unlink two tasks and return the first. Vikunja removes the inverse too."""
+        self._request("DELETE", f"/tasks/{task_id}/relations/{kind}/{other_task_id}")
         return self.get_task(task_id)
 
     # --- comments ------------------------------------------------------------

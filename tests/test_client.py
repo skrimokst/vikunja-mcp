@@ -524,3 +524,14 @@ def test_add_relation_posts_the_kind_and_returns_the_task():
         return httpx.Response(201, json={})
 
     assert make_client(handler).add_relation(42, "subtask", 43)["related_tasks"]["subtask"] == [{"id": 43}]
+
+
+def test_remove_relation_unlinks_and_returns_the_task():
+    calls = []
+
+    def handler(req):
+        calls.append((req.method, req.url.path))
+        return httpx.Response(200, json={"id": 42, "related_tasks": {}})
+
+    assert make_client(handler).remove_relation(42, "subtask", 43)["related_tasks"] == {}
+    assert calls == [("DELETE", "/api/v1/tasks/42/relations/subtask/43"), ("GET", "/api/v1/tasks/42")]

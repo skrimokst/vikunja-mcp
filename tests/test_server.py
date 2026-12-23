@@ -342,6 +342,7 @@ def test_tools_say_whether_they_read_change_or_overwrite():
         "reopen_task": (False, False),
         "list_labels": (True, None),
         "add_relation": (False, False),
+        "remove_relation": (False, False),
         "list_comments": (True, None),
         "add_comment": (False, False),
         "edit_comment": (False, True),
