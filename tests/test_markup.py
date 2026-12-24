@@ -49,6 +49,7 @@ def test_checklist_state_is_visible_and_uses_the_editors_markup():
         '<p>ask <mention-user class="mention" data-id="bob" data-label="Bob &amp; Co"></mention-user> now</p>',
         '<p><img src="https://vk.test/1" alt="x"> <img src="https://vk.test/2" width="300"></p>',
         "<blockquote><p>q</p></blockquote>",
+        "<p>typed</p><p>------------</p><p>a<br>\n---</p>",
         "<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>",
     ],
 )
@@ -121,7 +122,7 @@ LIST_IN_CELL = '<table><tbody><tr><td colspan="1"><ul><li><p>in cell</p></li></u
 def test_replacing_converts_only_the_block_it_touches():
     before, after = '<p style="x">one  &amp; two</p>\n<p></p>' + MERGED, "<hr/>" + LIST_IN_CELL + STORED
     html = before + "<p>the <strong>old</strong> way</p>" + after
-    assert replace_text(html, "**old** way", "*new* way") == before + "<p>the <em>new</em> way</p>" + after
+    assert replace_text(html, "*new* way", "**old** way") == before + "<p>the <em>new</em> way</p>" + after
 
 
 @pytest.mark.parametrize("old, new, expected", [
@@ -134,7 +135,7 @@ def test_replacing_converts_only_the_block_it_touches():
     ("one\n\ntwo\n\nthree", "", ""),
 ])
 def test_replacing_across_blocks(old, new, expected):
-    html = replace_text("<p>one</p><p>two</p><p>three</p>", old, new)
+    html = replace_text("<p>one</p><p>two</p><p>three</p>", new, old)
     if expected is None:
         assert from_vk_html(html) == "one\n\ntwo\n\n- [ ] do\n\nthree"
     else:
@@ -142,7 +143,7 @@ def test_replacing_across_blocks(old, new, expected):
 
 
 def test_inserting_a_checklist_item_keeps_the_ticks():
-    html = replace_text(to_vk_html("intro\n\n- [x] a\n- [ ] b"), "- [x] a", "- [x] a\n- [ ] new")
+    html = replace_text(to_vk_html("intro\n\n- [x] a\n- [ ] b"), "- [x] a\n- [ ] new", "- [x] a")
     assert from_vk_html(html) == "intro\n\n- [x] a\n- [ ] new\n- [ ] b"
 
 
@@ -156,7 +157,45 @@ def test_inserting_a_checklist_item_keeps_the_ticks():
 ])
 def test_unclear_or_lossy_replacement_is_an_error(html, old, message):
     with pytest.raises(ValueError, match=message):
-        replace_text(html, old, "x")
+        replace_text(html, "x", old)
+
+
+TABLE = to_vk_html("|A|\n|-|\n|1|")
+
+
+@pytest.mark.parametrize("divider", ["<hr>", "<p>------------</p>"])
+@pytest.mark.parametrize("marker", ["---", "------------"])
+def test_replacing_before_or_after_a_divider(divider, marker):
+    html = "<p>a</p><p>b</p>" + divider + TABLE  # the table shows "---" too
+    assert replace_text(html, "new", before=marker) == "<p>new</p>" + divider + TABLE
+    assert replace_text(html, "new", after=marker) == "<p>a</p><p>b</p>" + divider + "<p>new</p>"
+    assert replace_text(html, "", before=marker) == divider + TABLE
+
+
+def test_a_divider_typed_in_the_same_paragraph_stays():
+    assert flat(replace_text("<p>old<br>------</p>", "new", before="------")).replace("\n", "") == "<p>new<br />------</p>"
+
+
+def test_replacing_between_markers():
+    html = "<h2>A</h2><p>x</p><h2>B</h2><p>Status: x</p>"
+    assert replace_text(html, "y", after="## A", before="## B") == html.replace("<p>x</p>", "<p>y</p>")
+    assert replace_text(html, "y", after="Status:") == html.replace("Status: x", "Status: y")
+    assert replace_text(html, "y", "x", before="## B") == html.replace("<p>x</p>", "<p>y</p>")
+    assert replace_text(html, "y", "x", after="## B") == html.replace("Status: x", "Status: y")
+
+
+@pytest.mark.parametrize("where, message", [
+    ({}, "say what to replace"),
+    ({"before": ""}, "before is empty"),
+    ({"before": "---"}, "before is there more than once"),
+    ({"after": "nope"}, "after is not in the description"),
+    ({"after": "b", "before": "a"}, "before is not in that part"),
+    ({"before": "a"}, "no text there"),
+    ({"old": "b", "before": "a"}, "old_text is not in"),
+])
+def test_unclear_markers_are_an_error(where, message):
+    with pytest.raises(ValueError, match=message):
+        replace_text("<p>a</p><hr><p>b</p><hr><p>c</p>", "x", **where)
 
 
 def test_blocks_join_to_what_get_task_shows():
@@ -165,4 +204,4 @@ def test_blocks_join_to_what_get_task_shows():
         "- [ ] a\n- [x] b", "* p\n* q", "1. x\n2. y", "para", "## H", "```py\nx = 1\n\n\ny\n```", "|A|\n|-|\n|1|", "> q")]
     for a in [*blocks, "<hr>", "<p>x<br>y</p>"]:
         for b in blocks:
-            assert replace_text(a + b, from_vk_html(a + b), "z") == "<p>z</p>"
+            assert replace_text(a + b, "z", from_vk_html(a + b)) == "<p>z</p>"

@@ -511,23 +511,33 @@ def update_task(
 
 
 @mcp.tool(annotations=OVERWRITE)
-def edit_description(task_id: int, old_text: str, new_text: str) -> dict:
-    """Change one part of a task's description: replace `old_text` with `new_text`. Returns the updated task.
+def edit_description(
+    task_id: int, new_text: str, old_text: str | None = None, after: str | None = None, before: str | None = None
+) -> dict:
+    """Change one part of a task's description: put `new_text` in its place. Returns the updated task.
 
     Prefer this to update_task(description=...) for anything short of a full rewrite: you send only the
     part that changes, and the other paragraphs, lists and tables stay exactly as they are stored.
 
-    Both are **markdown**. Copy `old_text` exactly from what get_task shows, line breaks, escapes and HTML
-    tags included. It must occur exactly once, so include enough of the text around it; otherwise nothing
-    is changed. It can be a few words or several paragraphs.
-      - Insert: repeat `old_text` in `new_text` with the addition before or after it.
-      - Remove: new_text="". Vikunja keeps no old copy.
+    Say which part in one of these ways. All of it is **markdown**, copied exactly from what get_task
+    shows, line breaks, escapes and HTML tags included:
+      - `old_text`: the text itself, a few words or several paragraphs.
+      - `before` and/or `after`: markers around the part, so that you need not repeat a long text. The
+        markers stay. `before` alone replaces EVERYTHING from the start of the description up to it, and
+        `after` alone everything from it to the END, so pass both to change one section:
+        after="## Status", before="## Notes". "---" means a divider line, however long the user says it is.
+      - `old_text` with a marker: looks for the text only in the part the markers leave.
+    Each must occur exactly once, else nothing is changed; include more of the text around it. `before` is
+    looked for after `after`. With markers, read the part with get_task first: all of it is replaced.
+
+    To insert, repeat `old_text` in `new_text` with the addition before or after it. To remove, pass
+    new_text="". Vikunja keeps no old copy.
 
     To add to the end use update_task(description_append=...), and to tick a checklist item check_item."""
     cfg = load_config()
     _require_ready(cfg)
     with _client(cfg) as c:
-        return _fmt_task(c.edit_description(task_id, old_text, new_text))
+        return _fmt_task(c.edit_description(task_id, new_text, old_text, after, before))
 
 
 @mcp.tool(annotations=CHANGE)

@@ -154,6 +154,9 @@ Change only the part that needs it, and leave the user's other text as it is:
 - **Change, insert or remove a part:** `edit_description`. Call `get_task` first and copy `old_text` exactly
   from it. If it isn't found, the description may have changed: read it again. If it is found more than
   once, include more of the text around it. For several separate parts, make one call for each.
+- **Replace a whole section, or "everything before/after" something:** `edit_description` with `before`
+  and/or `after` instead of `old_text`. "Replace what is above the ------ line" is `before="---"`. One
+  marker alone reaches to the start or end of the description, so check with `get_task` what that covers.
 - **Add to the end:** `update_task` with `description_append`.
 - **Tick a checklist item:** `check_item`.
 - **Rewrite all of it:** `update_task` with `description`, only when the user wants a rewrite or nearly

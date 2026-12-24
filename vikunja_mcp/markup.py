@@ -104,6 +104,8 @@ class _Converter(MarkdownConverter):
         # A paragraph that merely starts like a list, heading or quote must stay a paragraph.
         text = re.sub(r"(?m)^(\s*)([-+](?=\s)|#{1,6}(?=\s)|>)", r"\1\\\2", text)
         text = re.sub(r"(?m)^(\s*\d{1,9})([.)])(?=\s)", r"\1\\\2", text)
+        if not {"td", "th"} & set(parent_tags):  # typed dashes: a divider, or a heading out of the line above
+            text = re.sub(r"(?m)^(\s*)([-=]+)(?=\s*$)", r"\1\\\2", text)
         return super().convert_p(el, text, parent_tags)
 
     def convert_li(self, el, text, parent_tags):
@@ -270,15 +272,59 @@ class _Blocks(_Locator):
             self._cut_after_tag()
 
 
-def replace_text(html: str | None, old: str, new: str) -> str:
+def _find_once(text: str, wanted: str, name: str, start: int = 0) -> tuple[int, int]:
+    """Where ``wanted`` is in ``text`` from ``start`` on. ValueError unless it is there exactly once."""
+    if not wanted.strip():
+        raise ValueError(f"{name} is empty")
+    at = text.find(wanted, start)
+    if at < 0:
+        raise ValueError(f"{name} is not in {'that part of ' if start else ''}the description. Copy it exactly as get_task shows it now, markdown included")
+    if text.find(wanted, at + 1) >= 0:
+        raise ValueError(f"{name} is there more than once. Include more of the text around it")
+    return at, at + len(wanted)
+
+
+def _find_marker(text: str, marker: str, name: str, start: int = 0) -> tuple[int, int]:
+    """As ``_find_once``, but a whole line wins over a part of one: "---" is in every table too. A row of
+    dashes stands for a divider of any length, since reading shows them all as "---"."""
+    line = marker.strip()
+    pattern = r"\\?-{3,}" if re.fullmatch(r"\\?-{3,}", line) else re.escape(line)
+    found = [m for m in re.finditer(rf"(?m)^{pattern}$", text) if m.start() >= start] if line else []
+    if len(found) > 1:
+        raise ValueError(f"{name} is there more than once. Include the line next to it")
+    return found[0].span() if found else _find_once(text, marker, name, start)
+
+
+def _find_passage(text: str, old: str | None, after: str | None, before: str | None) -> tuple[int, int]:
+    if old is None and after is None and before is None:
+        raise ValueError("say what to replace: old_text, after or before")
+    start, end = 0, len(text)
+    if after is not None:
+        start = _find_marker(text, after, "after")[1]
+    if before is not None:
+        end = _find_marker(text, before, "before", start)[0]
+    if old is not None:
+        return _find_once(text[:end], old, "old_text", start)
+    between = text[start:end]
+    if not between.strip():
+        raise ValueError("there is no text there to replace. To insert, pass the marker as old_text and repeat it in new_text")
+    # The spacing around the passage stays, so that it doesn't run into the markers.
+    return start + len(between) - len(between.lstrip()), start + len(between.rstrip())
+
+
+def replace_text(
+    html: str | None, new: str, old: str | None = None, *, after: str | None = None, before: str | None = None
+) -> str:
     """Replace one passage of a description, given as the markdown that ``from_vk_html`` shows.
 
+    The passage is ``old``, or everything between the markers ``after`` and ``before``, which stay. One
+    marker alone reaches to the end or from the start. With both ``old`` and a marker, ``old`` only has
+    to be unique in the part that the markers leave.
+
     Only the top-level blocks (paragraph, list, table, ...) the passage touches are converted; all
-    others keep their stored HTML to the character. Raises ValueError when ``old`` is not found exactly
+    others keep their stored HTML to the character. Raises ValueError when a text is not found exactly
     once, or when a touched block holds something that converting would lose."""
     html = html or ""
-    if not old.strip():
-        raise ValueError("old_text is empty")
     parsed = _Blocks(html)
     text = ""
     shown: list[tuple[int, int, int, int]] = []  # a block's place in the text, and in the HTML
@@ -288,13 +334,9 @@ def replace_text(html: str | None, old: str, new: str) -> str:
             text += "\n\n" if text else ""
             shown.append((len(text), len(text) + len(md), start, end))
             text += md
-    at = text.find(old)
-    if at < 0:
-        raise ValueError("old_text is not in the description. Copy it exactly as get_task shows it now, markdown included")
-    if text.find(old, at + 1) >= 0:
-        raise ValueError("old_text is in the description more than once. Include more of the text around it")
+    at, stop = _find_passage(text, old, after, before)
     # A passage that includes the blank line next to a block touches that block too: it may join them.
-    touched = [b for b in shown if at <= b[1] and at + len(old) >= b[0]]
+    touched = [b for b in shown if at <= b[1] and stop >= b[0]]
     text_start, text_end = touched[0][0], touched[-1][1]
     start, end = touched[0][2], touched[-1][3]
     if any(start <= x < end for x in parsed.lossy):
@@ -302,5 +344,5 @@ def replace_text(html: str | None, old: str, new: str) -> str:
             "that part is in a table with merged cells, or with a list or other block in a cell, which would "
             "be lost. The user can edit it in Vikunja"
         )
-    edited = text[text_start:at] + new + text[at + len(old):text_end]
+    edited = text[text_start:at] + new + text[stop:text_end]
     return html[:start] + to_vk_html(edited) + html[end:]

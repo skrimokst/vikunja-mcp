@@ -579,15 +579,21 @@ def test_next_tasks_filter_includes_finished_work_that_is_not_marked_done():
 # --- edit_description -------------------------------------------------------
 def test_edit_description_changes_only_that_part():
     posted: dict = {}
-    _append_client("<p>a</p><p>b</p>", posted).edit_description(42, "b", "**c**")
+    _append_client("<p>a</p><p>b</p>", posted).edit_description(42, "**c**", "b")
     assert posted["description"] == "<p>a</p><p><strong>c</strong></p>" and posted["title"] == "t"
 
 
 def test_edit_description_writes_nothing_when_the_text_is_not_found():
     posted: dict = {}
     with pytest.raises(VikunjaError, match="Nothing was changed"):
-        _append_client("<p>a</p>", posted).edit_description(42, "b", "c")
+        _append_client("<p>a</p>", posted).edit_description(42, "c", "b")
     assert not posted
+
+
+def test_edit_description_passes_the_markers_on():
+    posted: dict = {}
+    _append_client("<p>a</p><p>b</p><p>c</p>", posted).edit_description(42, "x", after="a", before="c")
+    assert posted["description"] == "<p>a</p><p>x</p><p>c</p>"
 
 
 # --- check_item -------------------------------------------------------------

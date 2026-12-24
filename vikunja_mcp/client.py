@@ -373,11 +373,15 @@ class VikunjaClient:
             result = self.get_task(task_id)  # same reason as add_task: the POST predates the attach
         return result
 
-    def edit_description(self, task_id: int, old_text: str, new_text: str) -> dict:
+    def edit_description(
+        self, task_id: int, new_text: str, old_text: str | None = None, after: str | None = None, before: str | None = None
+    ) -> dict:
         """Replace one passage of the description, which is read right before it is written."""
         task = self.get_task(task_id)
         try:
-            task["description"] = replace_text(task.get("description"), old_text, new_text)
+            task["description"] = replace_text(
+                task.get("description"), new_text, old_text, after=after, before=before
+            )
         except ValueError as e:
             raise VikunjaError(f"{e}. Nothing was changed.") from e
         return self._request("POST", f"/tasks/{task_id}", json=task)
