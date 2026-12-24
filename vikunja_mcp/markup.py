@@ -78,12 +78,52 @@ def _has_checkbox(tokens: list[Token], start: int) -> bool:
     return False
 
 
-_md = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+_TAG_RE = re.compile(r"<(/?)([a-z][a-z-]*)(?=[\s/>])")  # lowercase only: Func<U> is not an underline
+_PAIRED_TAGS = frozenset({"u", "mark", "sub", "sup", "mention-user"})  # what _Converter keeps as tags
+
+
+def _literal_tags(state: StateCore) -> None:
+    """Make text of every tag that reading doesn't give back, such as ``<SMBs>`` or ``List<string>``.
+    Stored as HTML it would be an unknown tag: invisible, and gone on the next read."""
+    for token in state.tokens:
+        if token.type == "inline":
+            _tags_to_text(token.children or [])
+
+
+def _tags_to_text(tokens: list[Token]) -> None:
+    kept: set[int] = set()
+    opened: list[tuple[str, int]] = []
+    for i, token in enumerate(tokens):
+        if token.type == "image":  # its children are the alt text
+            _tags_to_text(token.children or [])
+        tag = _TAG_RE.match(token.content) if token.type == "html_inline" else None
+        if not tag:
+            continue
+        closing, name = tag.groups()
+        if name == "br" or (name == "img" and re.search(r"\ssrc\s*=", token.content)):
+            if not closing:
+                kept.add(i)
+        elif name in _PAIRED_TAGS and not closing:
+            opened.append((name, i))
+        elif closing and name in (n for n, _ in opened):
+            while opened[-1][0] != name:
+                opened.pop()  # never closed, so it stays text
+            kept |= {opened.pop()[1], i}
+    for i, token in enumerate(tokens):
+        if token.type == "html_inline" and i not in kept:
+            token.type = "text"
+
+
+# Without html_block, a line that starts with a tag is a paragraph like any other.
+_md = MarkdownIt("commonmark").enable(["table", "strikethrough"]).disable("html_block")
+_md.core.ruler.push("vikunja_literal_tags", _literal_tags)
 _md.core.ruler.push("vikunja_task_lists", _task_lists)
 
 
 def to_vk_html(md: str | None) -> str:
-    """Markdown -> HTML for Vikunja's WYSIWYG description field (empty stays empty)."""
+    """Markdown -> HTML for Vikunja's WYSIWYG description field (empty stays empty).
+
+    Tags are text, except the few that ``from_vk_html`` writes itself."""
     return _md.render(md).strip() if md else ""
 
 

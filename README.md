@@ -250,7 +250,8 @@ produces — HTML *is* the storage format — but the tools present markdown at 
 stored HTML back to markdown on the way out. So you read and write the same format, and
 an agent can read a description, edit it and write it back. Checklists are `- [ ]` / `- [x]` both
 ways and become real, tickable checklists in Vikunja. What markdown has no syntax for (user mentions,
-underline, highlight, resized images) reads as an HTML tag and survives if left alone. The known gap
+underline, highlight, resized images) reads as an HTML tag and survives if left alone. Any other tag is
+stored as visible text, so `<Company>` or `List<string>` is not lost; reading shows it as `&lt;Company>`. The known gap
 is tables with merged cells or lists inside a cell: `edit_description` refuses to change those, and
 it and `description_append` leave them as they are when the change is elsewhere.
 

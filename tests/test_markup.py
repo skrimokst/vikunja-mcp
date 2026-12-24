@@ -60,6 +60,52 @@ def test_editor_content_survives_read_then_write(html):
     assert norm(to_vk_html(from_vk_html(html))) == norm(html)
 
 
+@pytest.mark.parametrize("md", [
+    "tools for <SMBs>.",
+    "<Company name>",
+    "<Company name>\n- item",
+    "Task<List<string>> x",
+    "Func<U> and </U>",
+    "a <u> alone, </mark> too",
+    "<script>alert(1)</script>",
+    "<!-- note --> after",
+    "<!-- note -->",
+    "<div>\ntext\n</div>",
+    "<b>x</b> <img>",
+    "- [ ] use List<string>",
+    "|A|\n|-|\n|List<string>|",
+    "## About <Company>",
+])
+def test_text_in_angle_brackets_is_never_lost(md):
+    html = to_vk_html(md)
+    for tag in re.findall(r"<[^<>]+>", md):
+        assert tag.replace("<", "&lt;").replace(">", "&gt;") in html
+    assert to_vk_html(from_vk_html(html)) == html
+
+
+def test_a_line_that_starts_with_a_tag_does_not_stop_the_markdown():
+    assert to_vk_html("<Company name>\n- **item**").endswith("<li><strong>item</strong></li>\n</ul>")
+
+
+@pytest.mark.parametrize("md, html", [
+    ("<https://a.test/x>", '<p><a href="https://a.test/x">https://a.test/x</a></p>'),
+    ("`List<string>`", "<p><code>List&lt;string&gt;</code></p>"),
+    ("<u>a **b**</u> x<sup>2</sup>", "<p><u>a <strong>b</strong></u> x<sup>2</sup></p>"),
+    ("<u>a <mark>b</u>", "<p><u>a &lt;mark&gt;b</u></p>"),
+    ("a<br>b", "<p>a<br>b</p>"),
+    ("![<SMBs>](https://a.test/i)", '<p><img src="https://a.test/i" alt="&lt;SMBs&gt;" /></p>'),
+    ('<img src="https://a.test/i" width="300">', '<p><img src="https://a.test/i" width="300"></p>'),
+])
+def test_links_code_and_kept_tags_still_work(md, html):
+    assert to_vk_html(md) == html
+
+
+def test_items_and_passages_with_angle_brackets_can_be_found():
+    html = to_vk_html("- [ ] use List<string>\n- [ ] use List<int>")
+    assert set_checkbox(html, "use List<string>", True)[1] == 1
+    assert "Set&lt;int&gt;" in replace_text(html, "Set<int>", "List&lt;int>")
+
+
 def test_plain_item_added_to_a_checklist_becomes_an_open_item():
     assert to_vk_html("- [x] a\n- b").count("data-checked=") == 2
 

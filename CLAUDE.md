@@ -75,6 +75,9 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   Checklists use the editor's own `data-checked` markup. The known gap is tables with merged cells or
   lists in a cell. Keep `update_task`'s append on the **raw stored HTML** (never re-read through
   `from_vk_html`), so appends stay exact regardless of read-side conversion.
+- **Tags in markdown are text**, except the ones `from_vk_html` writes itself (`_literal_tags` in `markup.py`):
+  anything else, such as `<SMBs>` or `List<string>`, would be stored as an unknown tag and lost. When reading
+  starts to keep another tag, add it there too.
 - **`check_item` edits the raw stored HTML** (`set_checkbox` in `markup.py`), never a converted copy: every
   character outside that one checkbox must stay as it was.
 - **`edit_description` converts only the top-level blocks it touches** (`replace_text` in `markup.py`); the
