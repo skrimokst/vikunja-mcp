@@ -57,10 +57,12 @@ it out of your prose. If identifier is empty, link the title instead.
 
 Descriptions and comments are markdown in BOTH directions. You write markdown (add_task/update_task convert it to
 the HTML Vikunja stores) and you read markdown (get_task converts the stored HTML back). So do NOT
-hand-write HTML tags into them. Checklists are "- [ ] open" and "- [x] done" both ways. A
+hand-write HTML tags into them. To change part of a description, use edit_description, not a rewrite
+with update_task. Checklists are "- [ ] open" and "- [x] done" both ways. A
 few things markdown cannot express (a user mention, underline, a resized image) read as HTML tags:
 keep those exactly as they are when you rewrite a description, or they are lost. Tables with merged
-cells or lists inside a cell do not survive a rewrite, so use description_append on those."""
+cells or lists inside a cell do not survive a rewrite: edit_description and description_append leave
+them alone."""
 
 mcp = MCPServer(
     "vikunja",
@@ -387,7 +389,7 @@ def get_task(task_id: int) -> dict:
 
     `description` comes back as **markdown**: Vikunja stores it as HTML (its editor is WYSIWYG) and
     this converts it back for you, so writes and reads are both markdown. To edit it, send markdown
-    to update_task. Checklists read as "- [ ]" / "- [x]". Tags such as <mention-user> or <u> stand
+    to edit_description (one part) or update_task (all of it). Checklists read as "- [ ]" / "- [x]". Tags such as <mention-user> or <u> stand
     for things markdown has no syntax for: keep them as they are when you write the text back.
 
     task_id is the `id` field, NOT the `index`/`identifier` shown in the UI. To act on a task the
@@ -467,9 +469,9 @@ def update_task(
     """Update a task; only the fields you pass change (read-modify-write). Pass due="" to clear
     the due date, description="" to clear the description. Returns the updated task.
 
-    Pass `description` as **markdown** — it is converted to the HTML Vikunja stores. To
-    edit a description, start from what get_task returned, change only what you mean to, and keep any
-    HTML tags in it as they are. This replaces the WHOLE description and Vikunja keeps no old copy.
+    Pass `description` as **markdown** — it is converted to the HTML Vikunja stores. This replaces
+    the WHOLE description and Vikunja keeps no old copy, so to change part of one use
+    edit_description. For a full rewrite, start from what get_task returned and keep any HTML tags in it.
     To tick a checklist item, use check_item. Descriptions are markdown both ways.
 
     `progress` is the percent done, 0..100, rounded down to a multiple of 10, but
@@ -506,6 +508,26 @@ def update_task(
     with _client(cfg) as c:
         t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, progress=progress, **changed)
     return _fmt_task(t)
+
+
+@mcp.tool(annotations=OVERWRITE)
+def edit_description(task_id: int, old_text: str, new_text: str) -> dict:
+    """Change one part of a task's description: replace `old_text` with `new_text`. Returns the updated task.
+
+    Prefer this to update_task(description=...) for anything short of a full rewrite: you send only the
+    part that changes, and the other paragraphs, lists and tables stay exactly as they are stored.
+
+    Both are **markdown**. Copy `old_text` exactly from what get_task shows, line breaks, escapes and HTML
+    tags included. It must occur exactly once, so include enough of the text around it; otherwise nothing
+    is changed. It can be a few words or several paragraphs.
+      - Insert: repeat `old_text` in `new_text` with the addition before or after it.
+      - Remove: new_text="". Vikunja keeps no old copy.
+
+    To add to the end use update_task(description_append=...), and to tick a checklist item check_item."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        return _fmt_task(c.edit_description(task_id, old_text, new_text))
 
 
 @mcp.tool(annotations=CHANGE)

@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from vikunja_mcp.markup import from_vk_html, set_checkbox, to_vk_html
+from vikunja_mcp.markup import from_vk_html, replace_text, set_checkbox, to_vk_html
 
 
 def task_item(text: str, checked: bool, rest: str = "") -> str:
@@ -111,3 +111,58 @@ def test_unclear_item_is_an_error(html, item, message):
 def test_ticking_works_on_what_we_store_ourselves():
     html, *_ = set_checkbox(to_vk_html("- [ ] one\n- [ ] use `a < b`"), "use `a < b`", True)
     assert from_vk_html(html) == "- [ ] one\n- [x] use `a < b`"
+
+
+# --- replacing one part -----------------------------------------------------
+MERGED = '<table><tbody><tr><td colspan="2"><p>merged</p></td></tr></tbody></table>'
+LIST_IN_CELL = '<table><tbody><tr><td colspan="1"><ul><li><p>in cell</p></li></ul></td></tr></tbody></table>'
+
+
+def test_replacing_converts_only_the_block_it_touches():
+    before, after = '<p style="x">one  &amp; two</p>\n<p></p>' + MERGED, "<hr/>" + LIST_IN_CELL + STORED
+    html = before + "<p>the <strong>old</strong> way</p>" + after
+    assert replace_text(html, "**old** way", "*new* way") == before + "<p>the <em>new</em> way</p>" + after
+
+
+@pytest.mark.parametrize("old, new, expected", [
+    ("two", "2", "<p>one</p><p>2</p><p>three</p>"),
+    ("one\n\ntwo", "both", "<p>both</p><p>three</p>"),
+    ("one\n\n", "", "<p>two</p><p>three</p>"),
+    ("\n\nthree", "", "<p>one</p><p>two</p>"),
+    ("two", "", "<p>one</p><p>three</p>"),
+    ("two", "two\n\n- [ ] do", None),
+    ("one\n\ntwo\n\nthree", "", ""),
+])
+def test_replacing_across_blocks(old, new, expected):
+    html = replace_text("<p>one</p><p>two</p><p>three</p>", old, new)
+    if expected is None:
+        assert from_vk_html(html) == "one\n\ntwo\n\n- [ ] do\n\nthree"
+    else:
+        assert flat(html) == expected
+
+
+def test_inserting_a_checklist_item_keeps_the_ticks():
+    html = replace_text(to_vk_html("intro\n\n- [x] a\n- [ ] b"), "- [x] a", "- [x] a\n- [ ] new")
+    assert from_vk_html(html) == "intro\n\n- [x] a\n- [ ] new\n- [ ] b"
+
+
+@pytest.mark.parametrize("html, old, message", [
+    ("<p>a</p>", "b", "not in the description"),
+    ("", "b", "not in the description"),
+    ("<p>a b a</p>", "a", "more than once"),
+    ("<p>a</p>", " \n", "empty"),
+    (MERGED, "merged", "merged cells"),
+    (LIST_IN_CELL, "in cell", "list or other block in a cell"),
+])
+def test_unclear_or_lossy_replacement_is_an_error(html, old, message):
+    with pytest.raises(ValueError, match=message):
+        replace_text(html, old, "x")
+
+
+def test_blocks_join_to_what_get_task_shows():
+    """Any text copied from get_task must be found, also when it spans blocks of different kinds."""
+    blocks = [to_vk_html(md) for md in (
+        "- [ ] a\n- [x] b", "* p\n* q", "1. x\n2. y", "para", "## H", "```py\nx = 1\n\n\ny\n```", "|A|\n|-|\n|1|", "> q")]
+    for a in [*blocks, "<hr>", "<p>x<br>y</p>"]:
+        for b in blocks:
+            assert replace_text(a + b, from_vk_html(a + b), "z") == "<p>z</p>"

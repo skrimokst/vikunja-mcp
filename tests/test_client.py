@@ -576,6 +576,20 @@ def test_next_tasks_filter_includes_finished_work_that_is_not_marked_done():
     assert seen == ["done = false && (priority >= 4 || due_date < '2027-03-01T00:00:00Z' || percent_done > 0)"]
 
 
+# --- edit_description -------------------------------------------------------
+def test_edit_description_changes_only_that_part():
+    posted: dict = {}
+    _append_client("<p>a</p><p>b</p>", posted).edit_description(42, "b", "**c**")
+    assert posted["description"] == "<p>a</p><p><strong>c</strong></p>" and posted["title"] == "t"
+
+
+def test_edit_description_writes_nothing_when_the_text_is_not_found():
+    posted: dict = {}
+    with pytest.raises(VikunjaError, match="Nothing was changed"):
+        _append_client("<p>a</p>", posted).edit_description(42, "b", "c")
+    assert not posted
+
+
 # --- check_item -------------------------------------------------------------
 @pytest.mark.parametrize("item, checked, other, stored", [
     ("two", True, (0, 0), 0.6),  # 2 of 3 boxes

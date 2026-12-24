@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .markup import set_checkbox, to_vk_html
+from .markup import replace_text, set_checkbox, to_vk_html
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _USERNAME_RE = re.compile(r"^[^\s'\"&|()\\]+$")  # keeps a name from adding conditions to a filter
@@ -372,6 +372,15 @@ class VikunjaClient:
         if labels or detach:
             result = self.get_task(task_id)  # same reason as add_task: the POST predates the attach
         return result
+
+    def edit_description(self, task_id: int, old_text: str, new_text: str) -> dict:
+        """Replace one passage of the description, which is read right before it is written."""
+        task = self.get_task(task_id)
+        try:
+            task["description"] = replace_text(task.get("description"), old_text, new_text)
+        except ValueError as e:
+            raise VikunjaError(f"{e}. Nothing was changed.") from e
+        return self._request("POST", f"/tasks/{task_id}", json=task)
 
     def check_item(
         self, task_id: int, item: str, checked: bool = True, other_items: int = 0, other_done: int = 0

@@ -142,10 +142,24 @@ When the user asks you to work on a Vikunja task, keep it up to date without ask
 4. Use `add_comment` for results, blockers and significant changes, with enough detail for someone who
    wasn't here. Don't comment on every small step.
 5. Change the description only when the work itself changes, such as its scope, and say so in a comment.
-   Then work out the progress again.
+   Then work out the progress again. See "Editing a description".
 
 All items done is progress 100, which does not complete the task: the user still decides, see "Completing"
 above. Until then `next_tasks` lists it as ready to complete.
+
+## Editing a description
+
+Change only the part that needs it, and leave the user's other text as it is:
+
+- **Change, insert or remove a part:** `edit_description`. Call `get_task` first and copy `old_text` exactly
+  from it. If it isn't found, the description may have changed: read it again. If it is found more than
+  once, include more of the text around it. For several separate parts, make one call for each.
+- **Add to the end:** `update_task` with `description_append`.
+- **Tick a checklist item:** `check_item`.
+- **Rewrite all of it:** `update_task` with `description`, only when the user wants a rewrite or nearly
+  everything changes. Vikunja keeps no old copy.
+
+Tables with merged cells, or with lists in a cell, can't be edited here: the user can do it in Vikunja.
 
 ## Adding several tasks at once
 

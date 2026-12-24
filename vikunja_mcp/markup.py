@@ -138,15 +138,26 @@ def from_vk_html(html: str | None) -> str:
     return _Converter(heading_style="ATX", bullets="*", code_language_callback=_code_language).convert(html).strip()
 
 
-class _Checklist(HTMLParser):
-    """Finds the checklist items in stored HTML, and where their tags are, so that one can be changed
-    without touching anything else."""
+class _Locator(HTMLParser):
+    """A parser that knows where in the HTML it is, so that one part can be changed without touching
+    anything else."""
 
     def __init__(self, html: str):
         super().__init__()
         self._lines = [0]
         for line in html.split("\n"):
             self._lines.append(self._lines[-1] + len(line) + 1)
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self._lines[line - 1] + column
+
+
+class _Checklist(_Locator):
+    """Finds the checklist items in stored HTML, and where their tags are."""
+
+    def __init__(self, html: str):
+        super().__init__(html)
         self.items: list[dict] = []
         self._open: list[dict] = []  # the <li>s we are in; plain ones too, so their text stays theirs
         self.text = ""
@@ -154,8 +165,7 @@ class _Checklist(HTMLParser):
         self.close()
 
     def _tag(self) -> tuple[int, str]:
-        line, column = self.getpos()
-        return self._lines[line - 1] + column, self.get_starttag_text() or ""
+        return self._offset(), self.get_starttag_text() or ""
 
     def handle_starttag(self, tag, attrs):
         if tag == "li":
@@ -209,3 +219,88 @@ def set_checkbox(html: str | None, item: str, checked: bool) -> tuple[str, int, 
         html = html[:start] + new + html[start + len(tag):]
     target["checked"] = checked
     return html, sum(x["checked"] for x in items), len(items)
+
+
+_VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
+_INLINE = frozenset(
+    "a abbr b br code del em i img input ins kbd label mark mention-user s small span strong sub sup u".split()
+)
+
+
+class _Blocks(_Locator):
+    """Cuts stored HTML into its top-level blocks: ``blocks`` holds the (start, end) of each. Together
+    they cover all of it, spacing included."""
+
+    def __init__(self, html: str):
+        super().__init__(html)
+        self._html = html
+        self._open: list[str] = []
+        self._cuts = {0, len(html)}
+        self.lossy: list[int] = []  # where something starts that markdown cannot hold
+        self.feed(html)
+        self.close()
+        cuts = sorted(self._cuts)
+        self.blocks = list(zip(cuts, cuts[1:]))
+
+    def _cut_after_tag(self) -> None:
+        self._cuts.add(self._html.index(">", self._offset()) + 1)
+
+    def handle_starttag(self, tag, attrs):
+        start = self._offset()
+        in_cell = "td" in self._open or "th" in self._open
+        merged = tag in ("td", "th") and any(k in ("colspan", "rowspan") and v != "1" for k, v in attrs)
+        if merged or (in_cell and tag != "p" and tag not in _INLINE):
+            self.lossy.append(start)
+        if not self._open and tag not in _INLINE:
+            self._cuts.add(start)
+            if tag in _VOID:
+                self._cuts.add(start + len(self.get_starttag_text() or ""))
+        if tag not in _VOID:
+            self._open.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)  # as browsers do: "/>" closes nothing
+
+    def handle_endtag(self, tag):
+        if tag not in self._open:
+            return
+        while self._open.pop() != tag:
+            pass
+        if not self._open and tag not in _INLINE:
+            self._cut_after_tag()
+
+
+def replace_text(html: str | None, old: str, new: str) -> str:
+    """Replace one passage of a description, given as the markdown that ``from_vk_html`` shows.
+
+    Only the top-level blocks (paragraph, list, table, ...) the passage touches are converted; all
+    others keep their stored HTML to the character. Raises ValueError when ``old`` is not found exactly
+    once, or when a touched block holds something that converting would lose."""
+    html = html or ""
+    if not old.strip():
+        raise ValueError("old_text is empty")
+    parsed = _Blocks(html)
+    text = ""
+    shown: list[tuple[int, int, int, int]] = []  # a block's place in the text, and in the HTML
+    for start, end in parsed.blocks:
+        md = from_vk_html(html[start:end])
+        if md:
+            text += "\n\n" if text else ""
+            shown.append((len(text), len(text) + len(md), start, end))
+            text += md
+    at = text.find(old)
+    if at < 0:
+        raise ValueError("old_text is not in the description. Copy it exactly as get_task shows it now, markdown included")
+    if text.find(old, at + 1) >= 0:
+        raise ValueError("old_text is in the description more than once. Include more of the text around it")
+    # A passage that includes the blank line next to a block touches that block too: it may join them.
+    touched = [b for b in shown if at <= b[1] and at + len(old) >= b[0]]
+    text_start, text_end = touched[0][0], touched[-1][1]
+    start, end = touched[0][2], touched[-1][3]
+    if any(start <= x < end for x in parsed.lossy):
+        raise ValueError(
+            "that part is in a table with merged cells, or with a list or other block in a cell, which would "
+            "be lost. The user can edit it in Vikunja"
+        )
+    edited = text[text_start:at] + new + text[at + len(old):text_end]
+    return html[:start] + to_vk_html(edited) + html[end:]

@@ -16,7 +16,7 @@ Vikunja from Claude.
 - `vikunja_mcp/client.py` — `VikunjaClient`: the REST logic (paginated fetch, label
   create-then-attach, read-modify-write updates, date coercion).
 - `vikunja_mcp/markup.py` — description conversion: `to_vk_html` markdown→HTML on the way in,
-  `from_vk_html` HTML→markdown on the way out.
+  `from_vk_html` HTML→markdown on the way out, `replace_text` and `set_checkbox` for partial edits.
 - `vikunja_mcp/server.py` — `MCPServer` instance, the `@mcp.tool` definitions, `main()`.
 - `vikunja_mcp/skills/<name>/SKILL.md` — skills served over MCP (SEP-2640) by the SDK's `Skills`
   extension. `name` in the frontmatter must match the folder; an invalid skill stops the server from
@@ -77,6 +77,9 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   `from_vk_html`), so appends stay exact regardless of read-side conversion.
 - **`check_item` edits the raw stored HTML** (`set_checkbox` in `markup.py`), never a converted copy: every
   character outside that one checkbox must stay as it was.
+- **`edit_description` converts only the top-level blocks it touches** (`replace_text` in `markup.py`); the
+  others keep their raw stored HTML. It matches on the blocks' markdown joined by blank lines, which must equal
+  what `get_task` shows: `test_blocks_join_to_what_get_task_shows` guards that.
 - **Never list tasks through a view.** A view's own filter always applies, so tasks go missing silently.
   `/projects/{id}/tasks` was once avoided as returning a partial subset; checked on 2.9.1, it is complete.
 - **Project 11 is the test project**: live checks may create and change anything there.
