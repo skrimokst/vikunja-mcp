@@ -5,7 +5,7 @@ Guidance for Claude Code working in this repo.
 ## What this is
 
 `vikunja-mcp` — a local **stdio MCP server** (Python, `mcp` 2.x `MCPServer`) that exposes Vikunja
-task operations as typed tools: list / get / add / update / complete / reopen, labels,
+task operations as typed tools: list / get / add / update / complete / reopen, labels, assignees,
 relations and comments, plus `check_connection`. It also serves skills.
 **Write-only — there is no delete tool, by design.** This server is the only supported way to reach
 Vikunja from Claude.
@@ -92,6 +92,8 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   in files or commit messages. Use made-up examples (`PROJ-42`, `vikunja.example.com`).
 - **Write-only**: never add a delete tool. The only approved `DELETE` calls unlink: a label from a task
   (`update_task`'s `remove_labels`) and two tasks from each other (`remove_relation`).
+- **Assignees go in the task's body**, on create and update: Vikunja replaces the whole list with it, so no
+  `DELETE` and no `tasks_assignees` permission are needed. Only looking up a new user needs `projectusers`.
 - **Match labels by name, never by id.** Vikunja allows several labels with the same name (versions
   before 0.3.0 created them by mistake), so an id finds only one of the copies.
 - **Claude Code and Claude Desktop both count**: skills, `INSTRUCTIONS` and error text must work in

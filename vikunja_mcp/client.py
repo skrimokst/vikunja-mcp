@@ -52,6 +52,21 @@ def _label_key(title: str | None) -> str:
     return str(title or "").strip().lower()
 
 
+def _assigned_to(username: str) -> str:
+    """The filter condition for the tasks of one user."""
+    if not _USERNAME_RE.match(username):
+        raise VikunjaError(f"not a Vikunja username: {username!r}")
+    return f"assignees in '{username}'"
+
+
+def _user_key(user: dict) -> str:
+    return str(user.get("username") or "").lower()
+
+
+def _name_keys(names: list[str] | None) -> set[str]:
+    return {n.strip().lower() for n in names or [] if n.strip()}
+
+
 def _comment_html(text: str) -> str:
     if not text.strip():
         raise VikunjaError("a comment needs some text; comments cannot be deleted here, so blanking one is refused too.")
@@ -191,6 +206,7 @@ class VikunjaClient:
         labels: list[str] | None = None,
         min_priority: int | None = None,
         due_before: str | None = None,
+        assignee: str | None = None,
     ) -> list[dict]:
         """Every task of a project that meets all the conditions given. Sorted by id, so that the
         order cannot shift between pages."""
@@ -202,6 +218,8 @@ class VikunjaClient:
             conditions.append(f"priority >= {min_priority}")
         if due_before:
             conditions.append(f"due_date < '{to_vk_date(due_before)}'")
+        if assignee:
+            conditions.append(_assigned_to(assignee))
         params = {"sort_by": "id", "order_by": "asc"}
         if conditions:
             params["filter"] = " && ".join(conditions)
@@ -238,9 +256,7 @@ class VikunjaClient:
         )
 
     def get_assigned_tasks(self, project_id: int, username: str) -> list[dict]:
-        if not _USERNAME_RE.match(username):
-            raise VikunjaError(f"not a Vikunja username: {username!r}")
-        return self._open_tasks(project_id, f"assignees in '{username}'")
+        return self._open_tasks(project_id, _assigned_to(username))
 
     def _open_tasks(self, project_id: int, condition: str) -> list[dict]:
         params = {"sort_by": "id", "order_by": "asc", "filter": f"done = false && {condition}"}
@@ -287,6 +303,49 @@ class VikunjaClient:
                 if e.status != 400:
                     raise
 
+    # --- users ---------------------------------------------------------------
+    def list_users(self, project_id: int) -> list[dict]:
+        """Everyone who can see the project, however it was shared with them. Not paginated."""
+        try:
+            return self._request("GET", f"/projects/{project_id}/projectusers") or []
+        except VikunjaError as e:
+            if e.status not in (401, 403):
+                raise
+            raise VikunjaError(
+                f"{e}. To look up users, the token needs the 'projectusers' permission for projects, and "
+                f"project {project_id} must be shared with the token's account.",
+                status=e.status,
+            ) from e
+
+    def _find_users(self, project_id: int, names: list[str]) -> list[dict]:
+        """The users with these usernames. Vikunja takes an assignee by id, and only if they can see the project."""
+        wanted = _name_keys(names)
+        if not wanted:
+            return []
+        users = {_user_key(u): u for u in self.list_users(project_id)}
+        if missing := wanted - users.keys():
+            raise VikunjaError(
+                f"no user {', '.join(sorted(missing))} in project {project_id}; nothing was changed. "
+                f"Usernames that can be assigned: {', '.join(sorted(k for k in users if k)) or 'none'}. "
+                "For someone else, the project must be shared with them first, in the Vikunja UI."
+            )
+        return [{"id": users[k]["id"], "username": users[k]["username"]} for k in sorted(wanted)]
+
+    def _change_assignees(self, task: dict, add: list[str] | None, remove: list[str] | None) -> list[dict]:
+        """The task's assignees after the change. Writes nothing."""
+        now = task.get("assignees") or []
+        on_task = {_user_key(u) for u in now}
+        adding, removing = _name_keys(add), _name_keys(remove)
+        if both := adding & removing:
+            raise VikunjaError(f"cannot both assign and unassign: {', '.join(sorted(both))}")
+        if missing := removing - on_task:
+            raise VikunjaError(
+                f"the task is not assigned to {', '.join(sorted(missing))}; nothing was changed. "
+                f"Its assignees: {', '.join(sorted(on_task)) or 'none'}."
+            )
+        new = self._find_users(int(task["project_id"]), sorted(adding - on_task))
+        return [u for u in now if _user_key(u) not in removing] + new
+
     # --- tasks: write --------------------------------------------------------
     def add_task(
         self,
@@ -297,6 +356,7 @@ class VikunjaClient:
         priority: int | None = None,
         due: str | None = None,
         labels: list[str] | None = None,
+        assignees: list[str] | None = None,
     ) -> dict:
         check_priority(priority)
         body: dict[str, Any] = {"title": title}
@@ -307,14 +367,16 @@ class VikunjaClient:
         due_rfc = to_vk_date(due)
         if due_rfc:
             body["due_date"] = due_rfc
+        if users := self._find_users(project_id, assignees or []):
+            body["assignees"] = users
         # Vikunja IGNORES `labels` in the create body, so they must be attached afterwards —
         # which means the create response predates them and always shows labels: []. Re-read
         # once so the caller sees what is actually on the task.
         task = self._request("PUT", f"/projects/{project_id}/tasks", json=body)
         if labels:
-            tid = int(task["id"])
-            self._attach_labels(tid, labels)
-            task = self.get_task(tid)
+            self._attach_labels(int(task["id"]), labels)
+        if labels or users:
+            task = self.get_task(int(task["id"]))
         return task
 
     def update_task(
@@ -329,6 +391,8 @@ class VikunjaClient:
         labels: list[str] | None = None,
         remove_labels: list[str] | None = None,
         progress: int | None = None,
+        assignees: list[str] | None = None,
+        remove_assignees: list[str] | None = None,
     ) -> dict:
         """Read-modify-write: only provided fields change. ``description=""`` clears the
         description; ``due=""`` clears the due date.
@@ -350,6 +414,9 @@ class VikunjaClient:
             raise VikunjaError(f"cannot both add and remove a label: {', '.join(sorted(both))}")
         task = self.get_task(task_id)
         detach = self._labels_to_detach(task, remove_labels or [])  # before any write, so a typo changes nothing
+        if assignees or remove_assignees:
+            # Vikunja replaces the task's assignees with the ones in the body, as for any other field.
+            task["assignees"] = self._change_assignees(task, assignees, remove_assignees)
         if title is not _UNSET:
             task["title"] = title
         if description is not _UNSET:
@@ -369,7 +436,7 @@ class VikunjaClient:
             self._request("DELETE", f"/tasks/{task_id}/labels/{label_id}")
         if labels:
             self._attach_labels(task_id, labels)
-        if labels or detach:
+        if labels or detach or assignees or remove_assignees:
             result = self.get_task(task_id)  # same reason as add_task: the POST predates the attach
         return result
 

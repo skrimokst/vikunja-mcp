@@ -626,3 +626,90 @@ def test_check_item_changes_nothing_when_the_item_is_unknown():
         make_client(handler).check_item(42, "nope")
     with pytest.raises(VikunjaError, match="other_done"):
         make_client(handler).check_item(42, "one", True, 1, 2)
+
+
+# --- assignees --------------------------------------------------------------
+ANA, BOB = {"id": 1, "username": "ana"}, {"id": 2, "username": "Bob"}
+
+
+def assignee_client(sent, on_task=(), users_status=200):
+    """A project 7 that ana and Bob can see, with task 42 in it."""
+    task = {"id": 42, "title": "t", "project_id": 7, "assignees": list(on_task) or None}
+
+    def handler(req):
+        m, p = req.method, req.url.path
+        if m == "GET" and p == "/api/v1/projects/7/projectusers":
+            return httpx.Response(users_status, json=[ANA, BOB] if users_status == 200 else {"message": "no"})
+        if m == "GET" and p == "/api/v1/tasks/42":
+            return httpx.Response(200, json=task)
+        if (m, p) in (("PUT", "/api/v1/projects/7/tasks"), ("POST", "/api/v1/tasks/42")):
+            sent.append(body_of(req))
+            task.update(body_of(req))
+            return httpx.Response(200, json={"id": 42})
+        raise AssertionError(f"unexpected {m} {p}")
+
+    return make_client(handler)
+
+
+def test_new_task_is_assigned_in_the_same_request():
+    sent = []
+    task = assignee_client(sent).add_task(7, "t", assignees=["bob"])
+    assert len(sent) == 1 and sent[0]["assignees"] == [BOB]
+    assert task["assignees"] == [BOB]
+
+
+def test_update_adds_and_removes_assignees_and_keeps_the_others():
+    sent = []
+    cleo = {"id": 3, "username": "cleo"}
+    task = assignee_client(sent, [ANA, cleo]).update_task(42, assignees=["bob"], remove_assignees=["Ana"])
+    assert [u["id"] for u in task["assignees"]] == [3, 2]
+
+
+def test_other_updates_keep_the_assignees():
+    sent = []
+    assignee_client(sent, [ANA]).update_task(42, priority=3)
+    assert sent[0]["assignees"] == [ANA]  # leaving them out would unassign everyone
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"assignees": ["dan"]}, "Usernames that can be assigned: ana, bob"),
+    ({"remove_assignees": ["bob"]}, "Its assignees: ana"),
+    ({"assignees": ["ana"], "remove_assignees": ["ANA"]}, "both"),
+])
+def test_a_name_that_does_not_fit_changes_nothing(change, message):
+    sent = []
+    with pytest.raises(VikunjaError, match=message):
+        assignee_client(sent, [ANA]).update_task(42, title="new", **change)
+    assert sent == []
+
+
+def test_new_task_with_an_unknown_assignee_is_not_created():
+    sent = []
+    with pytest.raises(VikunjaError, match="no user dan"):
+        assignee_client(sent).add_task(7, "t", assignees=["dan"])
+    assert sent == []
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_only_adding_someone_needs_the_user_list(status):
+    sent = []
+    c = assignee_client(sent, [ANA], users_status=status)
+    with pytest.raises(VikunjaError, match="'projectusers' permission"):
+        c.update_task(42, assignees=["bob"])
+    assert sent == []
+    assert c.update_task(42, assignees=["ana"])["assignees"] == [ANA]  # already on the task
+    assert c.update_task(42, remove_assignees=["ana"])["assignees"] == []
+
+
+def test_tasks_are_filtered_by_assignee():
+    asked = []
+
+    def handler(req):
+        asked.append(req.url.params["filter"])
+        return paged(req, [])
+
+    c = make_client(handler)
+    c.get_project_tasks(7, assignee="ana")
+    assert asked == ["done = false && assignees in 'ana'"]
+    with pytest.raises(VikunjaError, match="not a Vikunja username"):
+        c.get_project_tasks(7, assignee="x' || done = true")

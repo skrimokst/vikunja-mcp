@@ -10,11 +10,13 @@ from __future__ import annotations
 import asyncio
 import re
 
+import httpx
 import pytest
 from mcp import Client
 from mcp.extensions.skills.client import SkillsClientExtension
 
 from vikunja_mcp import server
+from vikunja_mcp.client import VikunjaClient
 from vikunja_mcp.config import TOKEN_SETUP_HELP
 from vikunja_mcp.server import _fmt_date, _fmt_related, _fmt_task
 
@@ -236,7 +238,7 @@ def test_fmt_task_keeps_real_dates():
 
 
 def test_fmt_task_assignees_are_usernames_not_ids():
-    """This token cannot resolve a user id (GET /user is 401), so an id would be a dead handle."""
+    """The tools take usernames, so that is what reading gives."""
     out = _fmt_task(_raw(assignees=[{"id": 3, "name": "", "username": "service"}]))
     assert out["assignees"] == ["service"]
 
@@ -344,6 +346,7 @@ def test_tools_say_whether_they_read_change_or_overwrite():
         "check_item": (False, False),
         "reopen_task": (False, False),
         "list_labels": (True, None),
+        "list_users": (True, None),
         "add_relation": (False, False),
         "remove_relation": (False, False),
         "list_comments": (True, None),
@@ -487,3 +490,23 @@ def test_related_tasks_get_a_link_and_an_identifier_when_it_is_known(env):
     assert (same["identifier"], same["url"]) == ("TEST-32", "https://vk.test/tasks/312")
     assert related({"id": 5, "index": 32, "project_id": 11}, identifier="#31")["identifier"] == "#32"
     assert related({"id": 5, "index": 32, "project_id": 4})["identifier"] == ""  # another project
+
+
+# --- assignees --------------------------------------------------------------
+def test_me_stands_for_the_configured_username(env):
+    env.delenv("VIKUNJA_USERNAME", raising=False)
+    assert server._usernames(["bob"], server.load_config()) == ["bob"]
+    assert server._usernames(None, server.load_config()) is None
+    with pytest.raises(server.VikunjaError, match="Ask the user"):
+        server._usernames(["me"], server.load_config())
+    env.setenv("VIKUNJA_USERNAME", "ana")
+    assert server._usernames(["Me", "bob"], server.load_config()) == ["ana", "bob"]
+
+
+def test_list_users_gives_usernames_and_names_only(env, monkeypatch):
+    def handler(req):
+        assert req.url.path == "/api/v1/projects/7/projectusers"
+        return httpx.Response(200, json=[{"id": 2, "username": "bob", "name": "", "created": "x"}, {"id": 1, "username": "ana", "name": "Ana B"}])
+
+    monkeypatch.setattr(server, "_client", lambda cfg: VikunjaClient("https://vk.test", "tok", transport=httpx.MockTransport(handler)))
+    assert server.list_users(7) == [{"username": "ana", "name": "Ana B"}, {"username": "bob", "name": ""}]

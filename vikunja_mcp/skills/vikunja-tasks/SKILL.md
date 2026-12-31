@@ -107,8 +107,8 @@ Users refer to tasks by the number the Vikunja UI shows, such as `PROJ-42`, whic
 pass its `id`. If the user gives a bare number, match it to `index` in the project. Never pass a UI
 number as `task_id`: it changes some other task.
 
-For anything else, let `list_tasks` narrow the list with `search`, `labels`, `min_priority` or
-`due_before` instead of reading the whole project. `search` matches an exact phrase, so use one
+For anything else, let `list_tasks` narrow the list with `search`, `labels`, `min_priority`,
+`due_before` or `assignee` instead of reading the whole project. `search` matches an exact phrase, so use one
 distinctive word, and try another before saying that a task doesn't exist.
 
 ## Conventions
@@ -119,6 +119,9 @@ The tools describe their own parameters. These are the choices they leave to you
   the source gives one.
 - **Labels**: check `list_labels` first and reuse what is there; a typo makes a new label for every
   project. Say so when you do create one. Deleting a label altogether is done in the UI.
+- **Assignees** are usernames. "Assign it to me" is `assignees=["me"]`; if the server doesn't know the
+  user's username it says so, and then ask. For anyone else, find the username with `list_users`. Assign
+  someone only when the user asks. "Give it to Ana instead" also takes the current assignee off.
 - **Comments** are where work is reported; the description states what the work is.
 - **Relations**: if the direction isn't clear from the request, ask.
 - **Completing** a task follows the project's own workflow. Mark it done only if the user says so, or if

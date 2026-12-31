@@ -24,7 +24,7 @@ launches the server on demand). You need three things:
    ```
 2. **An MCP client** to register the server with — Claude Code or Claude Desktop.
 3. **A Vikunja `service`-account API token** (scoped minimally: task read/create/update,
-   task read-all for listing, label read/create, adding and removing labels on tasks, relation create/delete, and for comments read-all/create/update) plus your instance URL. With a **project ID**
+   task read-all for listing, label read/create, adding and removing labels on tasks, relation create/delete, and for comments read-all/create/update; to assign users also projects `projectusers`) plus your instance URL. With a **project ID**
    the token needs no 'read all projects' scope. Share the target project with that account.
 
 The first install (`uv tool install` or `uv sync`) needs network access — `uv` fetches a matching
@@ -197,14 +197,15 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | Tool | Does |
 | --- | --- |
 | `check_connection(project_id?)` | readiness probe. With a project: verifies a task read. Without: lists the projects the token can see (see below) |
-| `list_tasks(project_id?, include_done=false, search?, labels?, min_priority?, due_before?, limit?)` | open tasks (or all) that meet every condition, sorted open→priority→id, then cut to `limit`. `search="#12"` finds UI number 12 |
+| `list_tasks(project_id?, include_done=false, search?, labels?, min_priority?, due_before?, assignee?, limit?)` | open tasks (or all) that meet every condition, sorted open→priority→id, then cut to `limit`. `search="#12"` finds UI number 12 |
 | `next_tasks(project_id?, username?)` | what to work on: in progress, then ready to complete (100% but not done), then overdue, then urgent; if none, the user's own tasks. Up to 7, with their latest 2 comments, and the total |
 | `get_task(task_id)` | one task, including its description (returned as **markdown** — see below) |
-| `add_task(title, project_id?, description?, priority?, due?, labels?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing) |
-| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?, progress?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name; `progress` is 0..100, rounded down to tens (at least 10 once started); `due=""`/`description=""` clear; `description_append` grows the description (see below) |
+| `add_task(title, project_id?, description?, priority?, due?, labels?, assignees?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing; `assignees` = usernames, or `me`) |
+| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?, progress?, assignees?, remove_assignees?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name, and `assignees` / `remove_assignees` do the same with usernames (or `me`); `progress` is 0..100, rounded down to tens (at least 10 once started); `due=""`/`description=""` clear; `description_append` grows the description (see below) |
 | `edit_description(task_id, new_text, old_text?, after?, before?)` | replace one part of the description, leaving the rest untouched (see below) |
 | `check_item(task_id, item, checked=true, other_items=0, other_done=0)` | tick one checklist item, leaving the rest of the description untouched, and set the progress from the checkboxes plus any other work |
 | `list_labels(search?)` | names of the existing labels, to reuse instead of creating near-duplicates |
+| `list_users(project_id?)` | who can see the project, as `{username, name}`: the users its tasks can be assigned to |
 | `complete_task(task_id)` / `reopen_task(task_id)` | mark done / not done |
 | `add_relation(task_id, kind, other_task_id)` | relate two tasks: `subtask`, `parenttask`, `blocking`, `blocked`, `precedes`, `follows`, `duplicateof`, `duplicates`, `related`. Vikunja adds the inverse |
 | `remove_relation(task_id, kind, other_task_id)` | unlink two tasks; both tasks stay |
@@ -225,7 +226,7 @@ Tasks come back as structured JSON. `list_tasks` and `next_tasks` leave out unse
 | `title`, `done`, `priority`, `labels` | writable via `add_task`/`update_task` |
 | `due` | `yyyy-MM-dd`; `""` when unset |
 | `done_at`, `start_date`, `end_date`, `created`, `updated` | RFC3339; `""` when unset |
-| `assignees` | **usernames**, read-only (see below) |
+| `assignees` | **usernames**; writable via `add_task`/`update_task` (see below) |
 | `related_tasks` | `{kind: [{id, identifier, url, title, done}]}` — references only; `identifier` is empty for a task in another project |
 | `reminders` | `[{reminder, relative_to, relative_period}]` |
 | `repeat_after`, `repeat_mode` | seconds; `0` = does not repeat |
@@ -236,11 +237,12 @@ Everything above rides in the payload Vikunja already sends, so none of it costs
 with nothing in it for a caller. Unset dates arrive as `0001-01-01T00:00:00Z` and are normalized to
 `""`, so nothing renders a year-1 timestamp as real.
 
-Only `title`/`description`/`priority`/`due`/`labels`/`progress`, done and relations are **writable**; the
+Only `title`/`description`/`priority`/`due`/`labels`/`progress`/`assignees`, done and relations are **writable**; the
 rest are reported as-is.
-`assignees` are usernames rather than ids because a project-scoped token gets **401 on `GET /user`**
-— it can read the assignees embedded in a task, but cannot look a user up, so an id would be a
-handle nothing here can resolve. `related_tasks` is trimmed to references on purpose: Vikunja nests
+`assignees` are usernames rather than ids, both ways. Vikunja takes an id, so assigning someone looks it up
+in the list of users who can see the project (`GET /projects/{id}/projectusers`). That is the only call that needs
+the token's `projectusers` permission: without it, everything else works, unassigning included. `me` stands
+for `VIKUNJA_USERNAME`. `related_tasks` is trimmed to references on purpose: Vikunja nests
 the *entire* related task, description included, which would put a task's whole body inside every
 task linking to it.
 

@@ -46,6 +46,7 @@ project, ASK the user which Vikunja project to use (prefer the numeric project i
 project_id — do not guess, and do not carry a project id over from an earlier, unrelated request.
 check_connection takes an OPTIONAL project_id: call it with no project to list the projects the token
 can see (a good way to discover which id to pass), or with one to verify a task read against it.
+list_users takes a project_id in the same way.
 Every other tool takes a task_id and no project: a task id is global, and identifies the task on
 its own.
 
@@ -102,6 +103,19 @@ def _resolve_project(c: VikunjaClient, project_id: int | None, cfg: Config) -> i
             "project id — then call this tool again with project_id set. Do not guess a project."
         )
     return c.resolve_project_id(target)
+
+
+def _usernames(names: list[str] | None, cfg: Config) -> list[str] | None:
+    """Put the user's own username in place of "me"."""
+    if not any(n.strip().lower() == "me" for n in names or []):
+        return names
+    if not cfg.username:
+        raise VikunjaError(
+            "\"me\" needs the user's Vikunja username, which is not configured. Ask the user for it and pass "
+            "it instead. To be asked only once, they can set VIKUNJA_USERNAME (in Claude Desktop: this "
+            "extension's settings)."
+        )
+    return [cfg.username if n.strip().lower() == "me" else n for n in names]
 
 
 def _fmt_date(value: object, *, date_only: bool = False) -> str:
@@ -189,8 +203,7 @@ def _fmt_task(t: dict) -> dict:
         "start_date": _fmt_date(t.get("start_date")),
         "end_date": _fmt_date(t.get("end_date")),
         "labels": [lbl.get("title") for lbl in (t.get("labels") or [])],
-        # Usernames, not ids: this token cannot resolve a user (GET /user is 401), so an id here
-        # would be a handle nothing can look up. username is always set; name is often "".
+        # Usernames, not ids: the tools take usernames, so an id would only be noise. username is always set; name is often "".
         "assignees": [a.get("username") or a.get("name") or "" for a in (t.get("assignees") or [])],
         "related_tasks": _fmt_related(t),
         # A reminder is EITHER absolute (reminder set, relative_to "") or relative to another date
@@ -267,6 +280,7 @@ def list_tasks(
     labels: list[str] | None = None,
     min_priority: int | None = None,
     due_before: str | None = None,
+    assignee: str | None = None,
     limit: int | None = None,
 ) -> list[dict]:
     """List tasks in a Vikunja project (open only unless include_done=true). For an open question such
@@ -280,6 +294,7 @@ def list_tasks(
       - min_priority: 1..5, that priority or higher.
       - due_before: `yyyy-MM-dd`, due earlier than that day; today's date gives overdue tasks.
         Tasks without a due date are left out.
+      - assignee: a username, or "me" for the user. An unknown name finds nothing; see list_users.
 
     limit returns only the first so many after sorting. The result does not say that it was cut, so
     ask for more than you will show: getting them means that there are more.
@@ -291,6 +306,7 @@ def list_tasks(
         raise VikunjaError("limit must be 1 or more")
     cfg = load_config()
     _require_ready(cfg)
+    who = _usernames([assignee.strip()], cfg)[0] if assignee and assignee.strip() else None
     with _client(cfg) as c:
         pid = _resolve_project(c, project_id, cfg)
         tasks = c.get_project_tasks(
@@ -300,6 +316,7 @@ def list_tasks(
             labels=labels,
             min_priority=min_priority,
             due_before=due_before,
+            assignee=who,
         )
     if not include_done:
         tasks = [t for t in tasks if not t.get("done")]
@@ -397,7 +414,7 @@ def get_task(task_id: int) -> dict:
     it may be done), match on identifier, then pass that task's `id` here.
 
     Fields that are READ-ONLY here — no tool writes them, so report them, do not promise to change
-    them: `assignees` (usernames), `reminders`, `repeat_after`/`repeat_mode`,
+    them: `reminders`, `repeat_after`/`repeat_mode`,
     `done_at`, `start_date`/`end_date`, `created`/`updated`, `project_id`.
 
     `project_id` says which project the task is in — useful because this tool takes no project, so
@@ -424,10 +441,14 @@ def add_task(
     priority: int | None = None,
     due: str | None = None,
     labels: list[str] | None = None,
+    assignees: list[str] | None = None,
 ) -> dict:
     """Create a task in a Vikunja project. Returns the created task, labels included.
 
     priority is 0..5 (0=Unset 1=Low 2=Medium 3=High 4=Urgent 5=DO NOW). due is `yyyy-MM-dd`.
+
+    `assignees` are usernames, or "me" for the user. Each must be able to see the project (list_users shows
+    who can); if one can't, no task is created. Assign someone only if the user asks for it.
 
     `labels` are plain names, matched case-insensitively against existing labels and CREATED if
     missing, then attached (list_labels shows the existing ones) — so a typo silently makes a new label rather than failing. Vikunja
@@ -450,7 +471,8 @@ def add_task(
     _require_ready(cfg)
     with _client(cfg) as c:
         pid = _resolve_project(c, project_id, cfg)
-        t = c.add_task(pid, title, description=description, priority=priority, due=due, labels=labels)
+        t = c.add_task(pid, title, description=description, priority=priority, due=due, labels=labels,
+                       assignees=_usernames(assignees, cfg))
     return _fmt_task(t)
 
 
@@ -465,6 +487,8 @@ def update_task(
     labels: list[str] | None = None,
     remove_labels: list[str] | None = None,
     progress: int | None = None,
+    assignees: list[str] | None = None,
+    remove_assignees: list[str] | None = None,
 ) -> dict:
     """Update a task; only the fields you pass change (read-modify-write). Pass due="" to clear
     the due date, description="" to clear the description. Returns the updated task.
@@ -493,7 +517,11 @@ def update_task(
 
     `labels` are added to the ones the task has, and created if missing, so check list_labels for the
     spelling in use. `remove_labels` takes labels off this task by name, ignoring case; the label
-    itself stays available. If the task lacks one of them, nothing is changed at all."""
+    itself stays available. If the task lacks one of them, nothing is changed at all.
+
+    `assignees` are added to the ones the task has, and `remove_assignees` are taken off. Both are
+    usernames, or "me" for the user. To hand a task over, pass both. A new assignee must be able to see
+    the project (list_users shows who can). If any name doesn't fit, nothing is changed at all."""
     cfg = load_config()
     _require_ready(cfg)
     changed: dict = {}
@@ -506,7 +534,8 @@ def update_task(
     if due is not None:
         changed["due"] = due
     with _client(cfg) as c:
-        t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, progress=progress, **changed)
+        t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, progress=progress,
+                          assignees=_usernames(assignees, cfg), remove_assignees=_usernames(remove_assignees, cfg), **changed)
     return _fmt_task(t)
 
 
@@ -574,6 +603,20 @@ def list_labels(search: str | None = None) -> list[str]:
     _require_ready(cfg)
     with _client(cfg) as c:
         return c.list_labels(search)
+
+
+@mcp.tool(annotations=READ)
+def list_users(project_id: int | None = None) -> list[dict]:
+    """List the users who can see a project, as {username, name}: the ones a task in it can be assigned to.
+
+    Use it to find the username of someone the user names in another way. If more than one fits, ask.
+    Uses VIKUNJA_PROJECT_ID/VIKUNJA_PROJECT when project_id is omitted. Giving someone access to a
+    project is done in the Vikunja UI."""
+    cfg = load_config()
+    _require_ready(cfg)
+    with _client(cfg) as c:
+        users = c.list_users(_resolve_project(c, project_id, cfg))
+    return sorted(({"username": u.get("username") or "", "name": u.get("name") or ""} for u in users), key=lambda u: u["username"])
 
 
 @mcp.tool(annotations=CHANGE)
