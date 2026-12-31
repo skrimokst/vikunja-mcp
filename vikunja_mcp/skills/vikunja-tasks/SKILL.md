@@ -122,6 +122,10 @@ The tools describe their own parameters. These are the choices they leave to you
 - **Assignees** are usernames. "Assign it to me" is `assignees=["me"]`; if the server doesn't know the
   user's username it says so, and then ask. For anyone else, find the username with `list_users`. Assign
   someone only when the user asks. "Give it to Ana instead" also takes the current assignee off.
+- **Reminders**: `reminders` replaces all of them, so repeat the ones to keep. If the user gives a time but
+  you don't know their UTC offset, ask.
+- **Moving** a task to another project (`move_to_project`) gives it a new `identifier`. Move only when the
+  user asks, and name both projects in your report.
 - **Comments** are where work is reported; the description states what the work is.
 - **Relations**: if the direction isn't clear from the request, ask.
 - **Completing** a task follows the project's own workflow. Mark it done only if the user says so, or if

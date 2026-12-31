@@ -8,6 +8,7 @@ The env is patched per test; no live server is needed.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 
 import httpx
@@ -510,3 +511,23 @@ def test_list_users_gives_usernames_and_names_only(env, monkeypatch):
 
     monkeypatch.setattr(server, "_client", lambda cfg: VikunjaClient("https://vk.test", "tok", transport=httpx.MockTransport(handler)))
     assert server.list_users(7) == [{"username": "ana", "name": "Ana B"}, {"username": "bob", "name": ""}]
+
+
+def test_schedule_fields_reach_vikunja_through_the_protocol(env, monkeypatch):
+    sent = []
+
+    def handler(req):
+        if req.method == "POST":
+            sent.append(json.loads(req.content))
+        return httpx.Response(200, json=_raw(id=42) | (sent[-1] if sent else {}))
+
+    monkeypatch.setattr(server, "_client", lambda cfg: VikunjaClient("https://vk.test", "tok", transport=httpx.MockTransport(handler)))
+    # The reminders are in the form that reading gives.
+    reminders = [{"reminder": "", "relative_to": "end_date", "relative_period": -60}]
+    args = {"task_id": 42, "end_date": "2026-07-01", "reminders": reminders, "repeat_mode": 1, "move_to_project": 8}
+    result = _over_mcp(lambda c: c.call_tool("update_task", args))
+
+    assert not result.is_error, result.content
+    assert sent[0]["end_date"] == "2026-07-01T00:00:00Z" and sent[0]["start_date"] == ZERO
+    assert sent[0]["reminders"] == [{"relative_to": "end_date", "relative_period": -60}]
+    assert (sent[0]["repeat_mode"], sent[0]["project_id"]) == (1, 8)

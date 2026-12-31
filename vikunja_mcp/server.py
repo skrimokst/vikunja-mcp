@@ -17,6 +17,7 @@ import truststore
 from mcp.extensions.skills.server import Skills
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
+from typing_extensions import TypedDict
 
 from .client import VikunjaClient, VikunjaError
 from .config import TOKEN_SETUP_HELP, Config, config_issues, load_config
@@ -81,6 +82,14 @@ CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=False)
 OVERWRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 
 
+class Reminder(TypedDict, total=False):
+    """Either `reminder` (a time), or `relative_to` with `relative_period` (seconds, negative = before)."""
+
+    reminder: str
+    relative_to: Literal["", "due_date", "start_date", "end_date"]
+    relative_period: int
+
+
 def _client(cfg: Config) -> VikunjaClient:
     return VikunjaClient(cfg.base_url, cfg.token)
 
@@ -116,6 +125,13 @@ def _usernames(names: list[str] | None, cfg: Config) -> list[str] | None:
             "extension's settings)."
         )
     return [cfg.username if n.strip().lower() == "me" else n for n in names]
+
+
+def _schedule(start_date, end_date, reminders, repeat_after, repeat_mode) -> dict:
+    """The schedule fields that were passed; the client tells "not passed" from "clear it"."""
+    given = {"start_date": start_date, "end_date": end_date, "reminders": reminders,
+             "repeat_after": repeat_after, "repeat_mode": repeat_mode}
+    return {k: v for k, v in given.items() if v is not None}
 
 
 def _fmt_date(value: object, *, date_only: bool = False) -> str:
@@ -414,8 +430,7 @@ def get_task(task_id: int) -> dict:
     it may be done), match on identifier, then pass that task's `id` here.
 
     Fields that are READ-ONLY here — no tool writes them, so report them, do not promise to change
-    them: `reminders`, `repeat_after`/`repeat_mode`,
-    `done_at`, `start_date`/`end_date`, `created`/`updated`, `project_id`.
+    them: `done_at`, `created`/`updated`.
 
     `project_id` says which project the task is in — useful because this tool takes no project, so
     it is otherwise unknowable from a task id alone. `related_tasks` maps a relation kind
@@ -423,7 +438,7 @@ def get_task(task_id: int) -> dict:
     read one. Their `identifier` is empty when the task is in another project. add_relation and remove_relation change it. A `reminder` with `relative_to` set fires
     relative to that field (`relative_period` seconds, negative = before) and its `reminder` may be
     "" until Vikunja resolves it; an absolute reminder has `reminder` set and `relative_to` "".
-    `repeat_after` is seconds (0 = does not repeat). Empty string means unset for every date."""
+    `repeat_after` is seconds, and `repeat_mode` 1 means monthly (both 0 = does not repeat). Empty string means unset for every date."""
     cfg = load_config()
     _require_ready(cfg)
     with _client(cfg) as c:
@@ -442,10 +457,17 @@ def add_task(
     due: str | None = None,
     labels: list[str] | None = None,
     assignees: list[str] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    reminders: list[Reminder] | None = None,
+    repeat_after: int | None = None,
+    repeat_mode: Literal[0, 1, 2] | None = None,
 ) -> dict:
     """Create a task in a Vikunja project. Returns the created task, labels included.
 
     priority is 0..5 (0=Unset 1=Low 2=Medium 3=High 4=Urgent 5=DO NOW). due is `yyyy-MM-dd`.
+
+    start_date, end_date, reminders, repeat_after and repeat_mode work as in update_task.
 
     `assignees` are usernames, or "me" for the user. Each must be able to see the project (list_users shows
     who can); if one can't, no task is created. Assign someone only if the user asks for it.
@@ -472,7 +494,8 @@ def add_task(
     with _client(cfg) as c:
         pid = _resolve_project(c, project_id, cfg)
         t = c.add_task(pid, title, description=description, priority=priority, due=due, labels=labels,
-                       assignees=_usernames(assignees, cfg))
+                       assignees=_usernames(assignees, cfg),
+                       **_schedule(start_date, end_date, reminders, repeat_after, repeat_mode))
     return _fmt_task(t)
 
 
@@ -489,6 +512,12 @@ def update_task(
     progress: int | None = None,
     assignees: list[str] | None = None,
     remove_assignees: list[str] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    reminders: list[Reminder] | None = None,
+    repeat_after: int | None = None,
+    repeat_mode: Literal[0, 1, 2] | None = None,
+    move_to_project: int | None = None,
 ) -> dict:
     """Update a task; only the fields you pass change (read-modify-write). Pass due="" to clear
     the due date, description="" to clear the description. Returns the updated task.
@@ -521,7 +550,23 @@ def update_task(
 
     `assignees` are added to the ones the task has, and `remove_assignees` are taken off. Both are
     usernames, or "me" for the user. To hand a task over, pass both. A new assignee must be able to see
-    the project (list_users shows who can). If any name doesn't fit, nothing is changed at all."""
+    the project (list_users shows who can). If any name doesn't fit, nothing is changed at all.
+
+    `start_date` and `end_date` are `yyyy-MM-dd`, or a full time with its UTC offset; "" clears them.
+
+    `reminders` replaces ALL the task's reminders ([] removes them), so to add one, repeat those that
+    get_task shows. Each is either {"reminder": "2026-07-01T09:00:00+02:00"}, always with the UTC
+    offset, or {"relative_to": "due_date", "relative_period": -3600}, in seconds, negative for before;
+    relative_to can also be start_date or end_date, and the task must have that date. A due date is stored
+    as midnight UTC, so count from there.
+
+    `repeat_after` makes the task repeat every so many seconds (86400 = a day); 0 stops all repeating.
+    `repeat_mode`: 0 = counted from the task's own dates, 1 = every month (ignores repeat_after), 2 = counted
+    from when it is done. Completing a repeating task opens it again with its dates moved on.
+
+    `move_to_project` is the id of the project to move the task to; the token's account needs write access
+    there. The task gets a new `identifier`, so name it by the new one, and keeps its `id`. Its assignees stay,
+    also those who can't see the new project. Move only when the user asks. To assign someone too, move first."""
     cfg = load_config()
     _require_ready(cfg)
     changed: dict = {}
@@ -535,7 +580,9 @@ def update_task(
         changed["due"] = due
     with _client(cfg) as c:
         t = c.update_task(task_id, priority=priority, labels=labels, remove_labels=remove_labels, progress=progress,
-                          assignees=_usernames(assignees, cfg), remove_assignees=_usernames(remove_assignees, cfg), **changed)
+                          assignees=_usernames(assignees, cfg), remove_assignees=_usernames(remove_assignees, cfg),
+                          move_to_project=move_to_project,
+                          **_schedule(start_date, end_date, reminders, repeat_after, repeat_mode), **changed)
     return _fmt_task(t)
 
 
@@ -622,6 +669,9 @@ def list_users(project_id: int | None = None) -> list[dict]:
 @mcp.tool(annotations=CHANGE)
 def complete_task(task_id: int) -> dict:
     """Mark a task done. Returns the updated task.
+
+    A repeating task (`repeat_after` set, or `repeat_mode` 1) opens again at once with its dates moved on, so
+    `done` stays false: that is not a failure, and calling again would skip a turn. Tell the user the next date.
 
     Only when the user asks for it, or the project's own instructions say when to. Otherwise ask."""
     cfg = load_config()

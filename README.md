@@ -200,8 +200,8 @@ instead (not a broken setup). Either way, `{ ready: false, issues: [...] }` name
 | `list_tasks(project_id?, include_done=false, search?, labels?, min_priority?, due_before?, assignee?, limit?)` | open tasks (or all) that meet every condition, sorted open→priority→id, then cut to `limit`. `search="#12"` finds UI number 12 |
 | `next_tasks(project_id?, username?)` | what to work on: in progress, then ready to complete (100% but not done), then overdue, then urgent; if none, the user's own tasks. Up to 7, with their latest 2 comments, and the total |
 | `get_task(task_id)` | one task, including its description (returned as **markdown** — see below) |
-| `add_task(title, project_id?, description?, priority?, due?, labels?, assignees?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing; `assignees` = usernames, or `me`) |
-| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?, progress?, assignees?, remove_assignees?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name, and `assignees` / `remove_assignees` do the same with usernames (or `me`); `progress` is 0..100, rounded down to tens (at least 10 once started); `due=""`/`description=""` clear; `description_append` grows the description (see below) |
+| `add_task(title, project_id?, description?, priority?, due?, labels?, assignees?, start_date?, end_date?, reminders?, repeat_after?, repeat_mode?)` | create (priority 0..5; `due` = `yyyy-MM-dd`; `description` markdown; labels created-if-missing; `assignees` = usernames, or `me`) |
+| `update_task(task_id, title?, description?, description_append?, priority?, due?, labels?, remove_labels?, progress?, assignees?, remove_assignees?, start_date?, end_date?, reminders?, repeat_after?, repeat_mode?, move_to_project?)` | change only the passed fields; `labels` adds, `remove_labels` takes off by name, and `assignees` / `remove_assignees` do the same with usernames (or `me`); `progress` is 0..100, rounded down to tens (at least 10 once started); `due=""`/`description=""` clear; `description_append` grows the description (see below); for the rest see "Dates, reminders, repeating" |
 | `edit_description(task_id, new_text, old_text?, after?, before?)` | replace one part of the description, leaving the rest untouched (see below) |
 | `check_item(task_id, item, checked=true, other_items=0, other_done=0)` | tick one checklist item, leaving the rest of the description untouched, and set the progress from the checkboxes plus any other work |
 | `list_labels(search?)` | names of the existing labels, to reuse instead of creating near-duplicates |
@@ -221,15 +221,16 @@ Tasks come back as structured JSON. `list_tasks` and `next_tasks` leave out unse
 | `id` | **global**; this is what every `task_id` argument takes |
 | `index`, `identifier` | the per-project number the UI shows (`26`, `TEST-26`) — display only |
 | `url` | the task's page in Vikunja; Claude links to it whenever it names a task |
-| `project_id` | which project the task is in; the task-id tools take no project, so this is the only way to tell |
+| `project_id` | which project the task is in; `move_to_project` changes it. The task-id tools take no project, so this is the only way to tell |
 | `progress` | percent done, `0`..`100`; writable via `update_task` |
 | `title`, `done`, `priority`, `labels` | writable via `add_task`/`update_task` |
 | `due` | `yyyy-MM-dd`; `""` when unset |
-| `done_at`, `start_date`, `end_date`, `created`, `updated` | RFC3339; `""` when unset |
+| `start_date`, `end_date` | RFC3339; `""` when unset; writable, also as `yyyy-MM-dd` |
+| `done_at`, `created`, `updated` | RFC3339; `""` when unset |
 | `assignees` | **usernames**; writable via `add_task`/`update_task` (see below) |
 | `related_tasks` | `{kind: [{id, identifier, url, title, done}]}` — references only; `identifier` is empty for a task in another project |
-| `reminders` | `[{reminder, relative_to, relative_period}]` |
-| `repeat_after`, `repeat_mode` | seconds; `0` = does not repeat |
+| `reminders` | `[{reminder, relative_to, relative_period}]`; writable in the same form |
+| `repeat_after`, `repeat_mode` | seconds, and `0` from its dates, `1` monthly, `2` from the day it is done; both `0` = does not repeat; writable |
 | `description` | `get_task` only — markdown (converted from Vikunja's stored HTML), see above |
 
 Everything above rides in the payload Vikunja already sends, so none of it costs an extra request.
@@ -237,8 +238,8 @@ Everything above rides in the payload Vikunja already sends, so none of it costs
 with nothing in it for a caller. Unset dates arrive as `0001-01-01T00:00:00Z` and are normalized to
 `""`, so nothing renders a year-1 timestamp as real.
 
-Only `title`/`description`/`priority`/`due`/`labels`/`progress`/`assignees`, done and relations are **writable**; the
-rest are reported as-is.
+Only `title`/`description`/`priority`/`due`/`labels`/`progress`/`assignees`, the dates, reminders and repeating, the
+project, done and relations are **writable**; the rest are reported as-is.
 `assignees` are usernames rather than ids, both ways. Vikunja takes an id, so assigning someone looks it up
 in the list of users who can see the project (`GET /projects/{id}/projectusers`). That is the only call that needs
 the token's `projectusers` permission: without it, everything else works, unassigning included. `me` stands
@@ -256,6 +257,15 @@ underline, highlight, resized images) reads as an HTML tag and survives if left 
 stored as visible text, so `<Company>` or `List<string>` is not lost; reading shows it as `&lt;Company>`. The known gap
 is tables with merged cells or lists inside a cell: `edit_description` refuses to change those, and
 it and `description_append` leave them as they are when the change is elsewhere.
+
+**Dates, reminders, repeating.** `reminders` replaces the whole list. Each entry is a time with its UTC offset
+(`{"reminder": "2026-07-01T09:00:00+02:00"}`) or relative to a date the task has
+(`{"relative_to": "due_date", "relative_period": -3600}`, in seconds). Vikunja silently accepts a reminder that
+can never go off, so the server refuses one whose date is missing. `repeat_after=0` stops all repeating, monthly
+included. Completing a repeating task opens it again with its dates moved on.
+
+**Moving a task: `move_to_project`** on `update_task`. The task keeps its `id` and gets a new `identifier`. The
+token's account needs write access to the target project. Existing assignees stay, even those who can't see it.
 
 **Changing part of a description: `edit_description`.** It finds `old_text` in the markdown that
 `get_task` shows, where it must occur exactly once, and puts `new_text` in its place (`""` removes it).

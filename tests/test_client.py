@@ -713,3 +713,90 @@ def test_tasks_are_filtered_by_assignee():
     assert asked == ["done = false && assignees in 'ana'"]
     with pytest.raises(VikunjaError, match="not a Vikunja username"):
         c.get_project_tasks(7, assignee="x' || done = true")
+
+
+# --- dates, reminders, repeating, moving ------------------------------------
+def schedule_client(sent, **fields):
+    task = {"id": 42, "title": "t", "project_id": 7, **fields}
+
+    def handler(req):
+        if req.method != "GET":
+            sent.append(body_of(req))
+        return httpx.Response(200, json=task | (sent[-1] if sent else {}))
+
+    return make_client(handler)
+
+
+def test_new_task_takes_dates_reminders_and_repeating():
+    sent = []
+    reminders = [{"relative_to": "due_date", "relative_period": -3600}, {"reminder": "2026-07-01T09:00:00+02:00"}]
+    schedule_client(sent).add_task(7, "t", due="2026-07-02", start_date="2026-07-01", reminders=reminders, repeat_after=86400)
+    assert sent == [{"title": "t", "due_date": "2026-07-02T00:00:00Z", "start_date": "2026-07-01T00:00:00Z",
+                     "reminders": reminders, "repeat_after": 86400}]
+
+
+def test_dates_and_reminders_are_cleared_or_left_alone():
+    sent = []
+    old = {"start_date": "2026-07-01T00:00:00Z", "end_date": "2026-07-03T00:00:00Z", "reminders": [{"reminder": "2026-07-01T09:00:00Z"}]}
+    c = schedule_client(sent, **old)
+    c.update_task(42, title="new")
+    assert {k: sent[-1][k] for k in old} == old
+    c.update_task(42, start_date="", reminders=[])
+    assert (sent[-1]["start_date"], sent[-1]["end_date"], sent[-1]["reminders"]) == (None, old["end_date"], [])
+
+
+@pytest.mark.parametrize("reminder, message", [
+    ({"relative_to": "due_date"}, "the task has none"),
+    ({"relative_to": "done_at"}, "relative_to must be"),
+    ({"relative_period": -60}, "needs relative_to"),
+    ({"reminder": "2026-07-01T09:00:00"}, "UTC offset"),
+    ({"reminder": "tomorrow"}, "UTC offset"),
+    ({}, "UTC offset"),
+])
+def test_a_reminder_that_would_never_go_off_is_refused(reminder, message):
+    sent = []
+    with pytest.raises(VikunjaError, match=message):
+        schedule_client(sent, due_date="0001-01-01T00:00:00Z").update_task(42, reminders=[reminder])
+    assert sent == []
+
+
+def test_a_reminder_can_use_a_date_set_in_the_same_call_but_not_one_cleared_in_it():
+    sent = []
+    r = [{"relative_to": "due_date", "relative_period": 0}]
+    schedule_client(sent).update_task(42, due="2026-07-01", reminders=r)
+    assert sent[-1]["reminders"] == r
+    with pytest.raises(VikunjaError, match="the task has none"):
+        schedule_client([], due_date="2026-07-01T00:00:00Z").update_task(42, due="", reminders=r)
+
+
+@pytest.mark.parametrize("now, change, then", [
+    ((0, 0), {"repeat_after": 86400}, (86400, 0)),
+    ((0, 0), {"repeat_mode": 1}, (0, 1)),
+    ((60, 2), {"repeat_after": 120}, (120, 2)),
+    ((0, 1), {"repeat_after": 60}, (60, 0)),  # monthly would ignore the interval
+    ((0, 1), {"repeat_after": 0}, (0, 0)),  # 0 stops monthly too
+    ((60, 0), {"repeat_mode": 2}, (60, 2)),
+])
+def test_repeating(now, change, then):
+    sent = []
+    schedule_client(sent, repeat_after=now[0], repeat_mode=now[1]).update_task(42, **change)
+    assert (sent[0]["repeat_after"], sent[0]["repeat_mode"]) == then
+
+
+@pytest.mark.parametrize("change", [{"repeat_after": -1}, {"repeat_after": 10**9}, {"repeat_mode": 3}, {"repeat_mode": 2}])
+def test_repeating_that_cannot_work_is_refused(change):
+    sent = []
+    with pytest.raises(VikunjaError, match="repeat_"):
+        schedule_client(sent).update_task(42, **change)
+    assert sent == []
+
+
+def test_move_to_another_project():
+    sent = []
+    c = schedule_client(sent, bucket_id=4)
+    assert c.update_task(42, move_to_project=8)["project_id"] == 8
+    assert sent[0]["bucket_id"] == 0
+    for bad in ({"move_to_project": 0}, {"move_to_project": 9, "assignees": ["ana"]}):
+        with pytest.raises(VikunjaError):
+            c.update_task(42, **bad)
+    assert len(sent) == 1

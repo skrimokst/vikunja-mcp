@@ -57,8 +57,8 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   overrides the default, and error asking the user to name a project when neither exists.
   `check_connection`'s `project_id` is **optional**: with one it does a task read against it; with
   none it lists the projects the token can see (see minimal-scope below). The task-id tools
-  (`get`/`update`/`complete`/`reopen`) hit `/tasks/{id}`, which is global: they take no project, and
-  must not grow one.
+  (`get`/`update`/`complete`/`reopen`) hit `/tasks/{id}`, which is global: they take no project to find the
+  task, and must not grow one. `update_task`'s `move_to_project` is where the task goes, not where it is.
 - **Minimal token scope**: the *task* tools must all work with a project-scoped token. Never add a
   code path in `list_tasks`/`add_task`/the task-id tools that needs 'read all projects'
   (`GET /projects`). There are exactly **two** sanctioned uses of that scope, both outside the task

@@ -8,7 +8,7 @@ coercion, and converting descriptions to the HTML Vikunja stores (see ``markup.p
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import httpx
@@ -18,6 +18,7 @@ from .markup import replace_text, set_checkbox, to_vk_html
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _USERNAME_RE = re.compile(r"^[^\s'\"&|()\\]+$")  # keeps a name from adding conditions to a filter
+MAX_REPEAT_SECONDS = 10 * 365 * 24 * 3600  # Vikunja's own limit
 _UNSET: Any = object()  # sentinel: "argument not provided" vs. an explicit "" (which clears)
 
 
@@ -76,6 +77,69 @@ def _comment_html(text: str) -> str:
 def check_progress(progress: int | None) -> None:
     if progress is not None and not (0 <= progress <= 100):
         raise VikunjaError("progress must be 0..100 (percent)")
+
+
+def _is_set(value: Any) -> bool:
+    """Whether a date field holds a date. Vikunja spells "unset" as a date in year 1."""
+    return bool(value) and not str(value).startswith("0001")
+
+
+def _reminder_body(r: dict, task: dict) -> dict:
+    """One reminder as Vikunja takes it, checked first: Vikunja accepts one that can never go off."""
+    field, period, at = r.get("relative_to") or "", r.get("relative_period") or 0, r.get("reminder") or ""
+    if field:
+        if field not in ("due_date", "start_date", "end_date"):
+            raise VikunjaError(f"relative_to must be due_date, start_date or end_date, not {field!r}")
+        if not _is_set(task.get(field)):
+            raise VikunjaError(f"a reminder relative to {field} needs that date, and the task has none; nothing was changed.")
+        return {"relative_to": field, "relative_period": period}
+    if period:
+        raise VikunjaError("relative_period needs relative_to: due_date, start_date or end_date")
+    try:
+        has_offset = datetime.fromisoformat(at).tzinfo is not None
+    except ValueError:
+        has_offset = False
+    if not has_offset:
+        raise VikunjaError(
+            f"not a reminder time: {at!r}. Give a date and time with its UTC offset, such as "
+            "2026-07-01T09:00:00+02:00, or relative_to and relative_period."
+        )
+    return {"reminder": at}
+
+
+def _set_repeat(task: dict, after: int | None, mode: int | None) -> None:
+    if after is None and mode is None:
+        return
+    if after is not None:
+        if not 0 <= after <= MAX_REPEAT_SECONDS:
+            raise VikunjaError(f"repeat_after must be 0..{MAX_REPEAT_SECONDS} seconds (10 years)")
+        task["repeat_after"] = after
+        if mode is None and (after == 0 or task.get("repeat_mode") == 1):
+            mode = 0  # monthly ignores the interval, so it would hide the new one, or keep repeating
+    if mode is not None:
+        if mode not in (0, 1, 2):
+            raise VikunjaError("repeat_mode must be 0 (from the task's dates), 1 (monthly) or 2 (from the day it is done)")
+        if mode == 2 and not task.get("repeat_after"):
+            raise VikunjaError("repeat_mode 2 needs repeat_after, the interval in seconds")
+        task["repeat_mode"] = mode
+
+
+def _set_schedule(
+    task: dict,
+    start_date: Any = _UNSET,
+    end_date: Any = _UNSET,
+    reminders: list[dict] | None = None,
+    repeat_after: int | None = None,
+    repeat_mode: int | None = None,
+) -> None:
+    """Put the given fields into a task body, whose due date is already the new one."""
+    if start_date is not _UNSET:
+        task["start_date"] = to_vk_date(start_date)
+    if end_date is not _UNSET:
+        task["end_date"] = to_vk_date(end_date)
+    if reminders is not None:
+        task["reminders"] = [_reminder_body(r, task) for r in reminders]
+    _set_repeat(task, repeat_after, repeat_mode)
 
 
 def _percent_done(progress: int) -> float:
@@ -357,7 +421,9 @@ class VikunjaClient:
         due: str | None = None,
         labels: list[str] | None = None,
         assignees: list[str] | None = None,
+        **schedule: Any,
     ) -> dict:
+        """``schedule`` takes the fields of ``_set_schedule``."""
         check_priority(priority)
         body: dict[str, Any] = {"title": title}
         if description:
@@ -367,6 +433,7 @@ class VikunjaClient:
         due_rfc = to_vk_date(due)
         if due_rfc:
             body["due_date"] = due_rfc
+        _set_schedule(body, **schedule)
         if users := self._find_users(project_id, assignees or []):
             body["assignees"] = users
         # Vikunja IGNORES `labels` in the create body, so they must be attached afterwards —
@@ -375,7 +442,7 @@ class VikunjaClient:
         task = self._request("PUT", f"/projects/{project_id}/tasks", json=body)
         if labels:
             self._attach_labels(int(task["id"]), labels)
-        if labels or users:
+        if labels or users or body.get("reminders"):  # Vikunja works out the time of a relative reminder
             task = self.get_task(int(task["id"]))
         return task
 
@@ -393,9 +460,11 @@ class VikunjaClient:
         progress: int | None = None,
         assignees: list[str] | None = None,
         remove_assignees: list[str] | None = None,
+        move_to_project: int | None = None,
+        **schedule: Any,
     ) -> dict:
         """Read-modify-write: only provided fields change. ``description=""`` clears the
-        description; ``due=""`` clears the due date.
+        description; ``due=""`` clears the due date. ``schedule`` takes the fields of ``_set_schedule``.
 
         ``description_append`` grows the description instead of replacing it. Vikunja has no
         append endpoint, so this is the same read-modify-write: the chunk is converted to HTML
@@ -412,6 +481,11 @@ class VikunjaClient:
         both = {_label_key(n) for n in labels or []} & {_label_key(n) for n in remove_labels or []}
         if both - {""}:
             raise VikunjaError(f"cannot both add and remove a label: {', '.join(sorted(both))}")
+        if move_to_project is not None and move_to_project < 1:
+            raise VikunjaError("move_to_project must be a project id")
+        if move_to_project and assignees:
+            # Vikunja checks a new assignee against the project the task is leaving.
+            raise VikunjaError("move the task first, then assign it in a second call; nothing was changed.")
         task = self.get_task(task_id)
         detach = self._labels_to_detach(task, remove_labels or [])  # before any write, so a typo changes nothing
         if assignees or remove_assignees:
@@ -431,12 +505,16 @@ class VikunjaClient:
             task["percent_done"] = _percent_done(progress)
         if due is not _UNSET:
             task["due_date"] = to_vk_date(due)  # "" -> None -> clears
+        _set_schedule(task, **schedule)
+        if move_to_project:
+            task["project_id"] = move_to_project
+            task["bucket_id"] = 0  # a kanban column of the old project
         result = self._request("POST", f"/tasks/{task_id}", json=task)
         for label_id in detach:
             self._request("DELETE", f"/tasks/{task_id}/labels/{label_id}")
         if labels:
             self._attach_labels(task_id, labels)
-        if labels or detach or assignees or remove_assignees:
+        if labels or detach or assignees or remove_assignees or move_to_project or schedule.get("reminders"):
             result = self.get_task(task_id)  # same reason as add_task: the POST predates the attach
         return result
 
