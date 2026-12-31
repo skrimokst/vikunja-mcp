@@ -85,7 +85,8 @@ uv run python -c "import asyncio; from vikunja_mcp import server; print([t.name 
   what `get_task` shows: `test_blocks_join_to_what_get_task_shows` guards that.
 - **Never list tasks through a view.** A view's own filter always applies, so tasks go missing silently.
   `/projects/{id}/tasks` was once avoided as returning a partial subset; checked on 2.9.1, it is complete.
-- **Project 11 is the test project**: live checks may create and change anything there.
+- **The Vikunja test project is always id 11**: live checks may create and change anything there. Never use any
+  other Vikunja project, not even to read or as the target of a move; what needs a second project is not tested live.
 - **Only when asked**: nothing calls Vikunja on its own initiative, but a task the user asked to work on is
   kept up to date without asking (progress, comments). Completing needs the user's word or a project rule.
 - **Nothing personal in the repo**: it is mirrored to GitHub as a public project, so every push publishes. No names of the operator's other repos, projects, hosts, labels or paths,
